@@ -123,3 +123,6 @@ and Postgres and builds the dashboard. `docker compose up` was verified end to e
 ## Roadmap
 Embeddings + hybrid retrieval · more export templates (other frameworks) · a tool editor in the wizard · scheduled
 re-tests and alerts · teams and shared agents.
+
+## License
+MIT, see [LICENSE](LICENSE).
