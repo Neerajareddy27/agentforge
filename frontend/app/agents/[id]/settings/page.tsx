@@ -31,7 +31,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
             approved test cases, a Dockerfile and an eval script. No lock-in.</p>
           <a href={`/api/export/${a.id}`}><button type="button"><Download size={15} />Download v{a.latest_version.number} (.zip)</button></a>
         </div>
-        <div className="card">
+        <div className="card" data-write>
           <strong style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Code2 size={16} />Call it from your code</strong>
           <p className="mut" style={{ fontSize: 13 }}>Create a key under <a href="/keys">API keys</a>, then:</p>
           <pre className="box" style={{ fontSize: 12, margin: 0 }}>{`curl -X POST ${apiBase}/api/agents/${a.id}/chat \\
@@ -41,9 +41,9 @@ export default async function Settings({ params, searchParams }: { params: Promi
         </div>
       </div>
 
-      <h2>Edit configuration</h2>
-      <p className="mut" style={{ marginTop: -6 }}>Saving creates version {a.latest_version.number + 1}; earlier versions and their test results stay as they were.</p>
-      <form action={saveVersion} className="wizard">
+      <h2 data-write>Edit configuration</h2>
+      <p data-write className="mut" style={{ marginTop: -6 }}>Saving creates version {a.latest_version.number + 1}; earlier versions and their test results stay as they were.</p>
+      <form data-write action={saveVersion} className="wizard">
         <input type="hidden" name="agent_id" value={a.id} />
         <SpecFields providers={providers} spec={a.latest_version.spec} />
         <div className="inline" style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>

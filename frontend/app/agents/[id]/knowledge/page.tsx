@@ -38,8 +38,8 @@ export default async function Knowledge({ params, searchParams }: {
         The knowledge base is <b>off</b> for the current version, so uploaded documents aren&apos;t used. Turn it on under Settings.</div></div>}
       {added && <div className="notice"><CircleCheck size={20} /><div>Added {added}.</div></div>}
       {err && <div className="notice err"><CircleX size={20} /><div>{err}</div></div>}
-      <div className="card" style={{ marginBottom: 18 }}>
-        <form action={upload} className="inline">
+      <div className="card" data-write style={{ marginBottom: 18 }}>
+        <form data-write action={upload} className="inline">
           <input type="hidden" name="agent_id" value={id} />
           <label>Document (PDF, Markdown, text, CSV, JSON, HTML · max 10 MB)<input type="file" name="file" required
             accept=".pdf,.md,.markdown,.txt,.csv,.json,.html,.htm,.rst" /></label>
@@ -52,7 +52,7 @@ export default async function Knowledge({ params, searchParams }: {
           <tbody>{docs.map((d) => (
             <tr key={d.id}><td><FileText size={14} style={{ verticalAlign: -2 }} /> {d.filename}</td><td>{d.n_chunks}</td>
               <td className="mut">{d.n_chars.toLocaleString()}</td><td className="mut">{new Date(d.created_at).toLocaleString()}</td>
-              <td><form action={remove}><input type="hidden" name="agent_id" value={id} /><input type="hidden" name="doc_id" value={d.id} />
+              <td><form data-write action={remove}><input type="hidden" name="agent_id" value={id} /><input type="hidden" name="doc_id" value={d.id} />
                 <button className="ghost" type="submit">Remove</button></form></td></tr>
           ))}</tbody>
         </table></div>

@@ -26,7 +26,7 @@ export default async function NewAgent({ searchParams }: { searchParams: Promise
         is saved as a new version so test results always match the exact configuration.
       </PageHeader>
       {err && <div className="notice err"><CircleX size={20} /><div>{err}</div></div>}
-      <form action={create} className="wizard">
+      <form data-write action={create} className="wizard">
         <section className="card">
           <div className="row">
             <label>Name<input name="name" required maxLength={120} placeholder="Northwind support" /></label>

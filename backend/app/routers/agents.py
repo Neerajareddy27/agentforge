@@ -1,12 +1,12 @@
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import auth, export, knowledge, models, runtime
+from .. import auth, demo, export, knowledge, models, runtime
 from ..db import get_db
 from ..spec import AgentSpec, available_providers, check_provider
 
@@ -212,12 +212,18 @@ class ChatIn(BaseModel):
 
 @router.post("/agents/{agent_id}/chat")
 def chat(agent_id: int, body: ChatIn, user: models.User = Depends(auth.session_or_api_user),
-         db: Session = Depends(get_db)):
+         db: Session = Depends(get_db), authorization: str | None = Header(None)):
     """Talk to an agent. Accepts a dashboard session or an API key (Authorization: Bearer af_...)."""
     a = owned_agent(db, agent_id, user)
     v = next((x for x in a.versions if x.number == body.version), None) if body.version else a.versions[-1]
     if v is None:
         raise HTTPException(404, "version not found")
+    if demo.ENABLED:
+        if len(body.message) > demo.MAX_MESSAGE_CHARS:
+            raise HTTPException(422, f"demo messages are limited to {demo.MAX_MESSAGE_CHARS} characters")
+        refused = demo.take_chat(authorization or "")
+        if refused:
+            raise HTTPException(429, refused)
     spec = AgentSpec.model_validate(v.spec)
     try:
         rt = runtime.AgentRuntime(spec, agent_chunks(db, a.id) if spec.knowledge.enabled else [])

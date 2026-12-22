@@ -9,12 +9,16 @@ const THEME_INIT = `try{var q=new URLSearchParams(location.search).get("theme");
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   let user: User | null = null;
   if (await token()) user = await api<User>("/api/auth/me").catch(() => null);
+  const meta = await api<{ demo: boolean; session_chats: number | null }>("/api/meta").catch(() => ({ demo: false, session_chats: null }));
   return (
     <html lang="en" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: THEME_INIT }} /></head>
-      <body>
+      <body data-readonly={meta.demo ? "" : undefined}>
         {user ? (
-          <div className="app"><Sidebar email={user.email} /><main className="content">{children}</main></div>
+          <div className="app"><Sidebar email={user.email} /><main className="content">
+            {meta.demo && <div className="demobar">Live demo, read-only: a real agent with its documents and test runs. Chat is
+              limited to {meta.session_chats} messages. <a href="https://github.com/Neerajareddy27/agentforge" target="_blank" rel="noreferrer">Build your own →</a></div>}
+            {children}</main></div>
         ) : (
           <main className="authshell">{children}</main>
         )}

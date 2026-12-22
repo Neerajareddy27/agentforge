@@ -76,12 +76,12 @@ export default async function Tests({ params, searchParams }: { params: Promise<
       {ok && <div className="notice"><CircleCheck size={20} /><div>{ok}</div></div>}
       {err && <div className="notice err"><CircleX size={20} /><div>{err}</div></div>}
 
-      <div className="card" style={{ marginBottom: 18 }}>
+      <div className="card" data-write style={{ marginBottom: 18 }}>
         <div className="split" style={{ flexWrap: "wrap" }}>
           <div><strong style={{ fontSize: 15 }}>Test version {a.latest_version.number}</strong>
             <div className="mut" style={{ fontSize: 13 }}>{approved} approved cases{drafts.length ? ` · ${drafts.length} drafts waiting for review (not tested)` : ""}.
               Results go to EvalForge when it is configured, with a significance verdict against the previous run.</div></div>
-          <form action={runEval} className="inline">
+          <form data-write action={runEval} className="inline">
             <input type="hidden" name="agent_id" value={id} />
             <label>Scorer<select name="scorer" defaultValue="judge"><option value="judge">LLM judge (meaning)</option><option value="contains">contains expected text</option></select></label>
             <label>Trials<select name="trials" defaultValue="1"><option>1</option><option>2</option><option>3</option></select></label>
@@ -108,28 +108,28 @@ export default async function Tests({ params, searchParams }: { params: Promise<
       </>)}
 
       <h2>Test cases</h2>
-      <div className="grid2" style={{ marginBottom: 14 }}>
+      <div className="grid2" data-write style={{ marginBottom: 14 }}>
         <div className="card">
           <strong style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Sparkles size={15} />Draft cases from your documents</strong>
           <p className="mut" style={{ fontSize: 13, margin: "4px 0 10px" }}>The agent&apos;s model writes question/answer pairs from your documents. They start as
             drafts: check them before they count, because a model grading itself on questions it wrote is circular.</p>
-          <form action={generate} className="inline"><input type="hidden" name="agent_id" value={id} />
+          <form data-write action={generate} className="inline"><input type="hidden" name="agent_id" value={id} />
             <label>How many<input name="n" type="number" min="1" max="30" defaultValue="8" style={{ width: 90 }} /></label>
             <button type="submit" className="ghost" disabled={a.n_documents === 0}><Sparkles size={15} />Draft</button></form>
         </div>
         <div className="card">
           <strong style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Plus size={15} />Add your own</strong>
-          <form action={addCase} className="inline" style={{ marginTop: 8 }}><input type="hidden" name="agent_id" value={id} />
+          <form data-write action={addCase} className="inline" style={{ marginTop: 8 }}><input type="hidden" name="agent_id" value={id} />
             <label style={{ flex: 1 }}>Question<input name="input" required style={{ width: "100%" }} /></label>
             <label style={{ flex: 1 }}>Expected answer<input name="expected" style={{ width: "100%" }} /></label>
             <button type="submit" className="ghost">Add</button></form>
-          <form action={uploadCases} className="inline" style={{ marginTop: 10 }}><input type="hidden" name="agent_id" value={id} />
+          <form data-write action={uploadCases} className="inline" style={{ marginTop: 10 }}><input type="hidden" name="agent_id" value={id} />
             <label>…or upload JSONL / CSV (input, expected)<input type="file" name="file" accept=".jsonl,.json,.csv" /></label>
             <button type="submit" className="ghost"><Upload size={15} />Upload</button></form>
         </div>
       </div>
       {drafts.length > 1 && (
-        <form action={approveAll} style={{ marginBottom: 10 }}><input type="hidden" name="agent_id" value={id} />
+        <form data-write action={approveAll} style={{ marginBottom: 10 }}><input type="hidden" name="agent_id" value={id} />
           <input type="hidden" name="ids" value={drafts.map((d) => d.id).join(",")} />
           <button className="ghost" type="submit"><CircleCheck size={15} />Approve all {drafts.length} drafts</button></form>
       )}
@@ -141,9 +141,9 @@ export default async function Tests({ params, searchParams }: { params: Promise<
               <td><Pill icon={false}>{c.source}</Pill>{c.meta?.source_document ? <div className="mut" style={{ fontSize: 12 }}>{String(c.meta.source_document)}</div> : null}</td>
               <td>{c.approved ? <Pill tone="good">approved</Pill> : <Pill tone="warning">draft</Pill>}</td>
               <td style={{ whiteSpace: "nowrap" }}>
-                <form action={setApproved} style={{ display: "inline" }}><input type="hidden" name="agent_id" value={id} /><input type="hidden" name="case_id" value={c.id} />
+                <form data-write action={setApproved} style={{ display: "inline" }}><input type="hidden" name="agent_id" value={id} /><input type="hidden" name="case_id" value={c.id} />
                   <input type="hidden" name="approved" value={String(!c.approved)} /><button className="ghost" type="submit">{c.approved ? "Unapprove" : "Approve"}</button></form>{" "}
-                <form action={removeCase} style={{ display: "inline" }}><input type="hidden" name="agent_id" value={id} /><input type="hidden" name="case_id" value={c.id} />
+                <form data-write action={removeCase} style={{ display: "inline" }}><input type="hidden" name="agent_id" value={id} /><input type="hidden" name="case_id" value={c.id} />
                   <button className="ghost" type="submit">Delete</button></form></td></tr>
           ))}</tbody>
         </table></div>

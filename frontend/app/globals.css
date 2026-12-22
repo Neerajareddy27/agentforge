@@ -243,3 +243,7 @@ main.content { min-width: 0; }
 .choice b { display: block; }
 .secret { font-family: ui-monospace, monospace; background: var(--surface-2); padding: 10px 12px; border-radius: 8px; word-break: break-all; }
 @media (max-width: 900px) { .chatlayout { grid-template-columns: 1fr !important; } }
+
+/* public demo: hide everything that writes (the API refuses writes anyway) */
+body[data-readonly] [data-write] { display: none !important; }
+.demobar { background: var(--tint-accent); border-radius: 10px; padding: 10px 14px; margin-bottom: 18px; font-size: 13.5px; }

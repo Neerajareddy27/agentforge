@@ -40,11 +40,11 @@ export default async function Keys() {
         <div className="notice"><CircleCheck size={20} /><div style={{ flex: 1 }}>
           <strong>Copy your new key now. It won&apos;t be shown again.</strong>
           <div className="secret" style={{ margin: "8px 0" }}>{fresh}</div>
-          <form action={dismiss}><button className="ghost" type="submit">I&apos;ve copied it</button></form>
+          <form data-write action={dismiss}><button className="ghost" type="submit">I&apos;ve copied it</button></form>
         </div></div>
       )}
       <div className="card" style={{ marginBottom: 18 }}>
-        <form action={create} className="inline">
+        <form data-write action={create} className="inline">
           <label>Name<input name="name" placeholder="my-backend" maxLength={100} /></label>
           <button type="submit"><Plus size={15} />Create key</button>
         </form>
@@ -55,7 +55,7 @@ export default async function Keys() {
           {keys.map((k) => (
             <tr key={k.id}><td>{k.name}</td><td><code>{k.prefix}…</code></td><td className="mut">{new Date(k.created_at).toLocaleString()}</td>
               <td className="mut">{k.last_used_at ? new Date(k.last_used_at).toLocaleString() : "never"}</td>
-              <td><form action={revoke}><input type="hidden" name="id" value={k.id} /><button className="ghost" type="submit">Revoke</button></form></td></tr>
+              <td><form data-write action={revoke}><input type="hidden" name="id" value={k.id} /><button className="ghost" type="submit">Revoke</button></form></td></tr>
           ))}
           {!keys.length && <tr><td colSpan={5} className="mut">No keys yet.</td></tr>}
         </tbody>

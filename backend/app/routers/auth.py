@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import auth, models
+from .. import auth, demo, models
 from ..db import get_db
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -108,3 +108,14 @@ def delete_api_key(key_id: int, user: models.User = Depends(auth.current_user), 
         raise HTTPException(404, "key not found")
     db.delete(t)
     db.commit()
+
+
+@router.post("/demo", response_model=TokenOut)
+def demo_login(db: Session = Depends(get_db)):
+    """Demo mode only: sign the visitor into the shared, read-only demo workspace. No password involved."""
+    if not demo.ENABLED:
+        raise HTTPException(404, "not found")
+    u = db.scalar(select(models.User).where(models.User.email == demo.DEMO_EMAIL))
+    if not u:
+        raise HTTPException(503, "the demo workspace is not set up")
+    return TokenOut(token=auth.issue_token(db, u), user=_user_out(u))

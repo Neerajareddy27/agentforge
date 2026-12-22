@@ -28,6 +28,17 @@ export async function signup(formData: FormData) {
   }, "/signup");
 }
 
+export async function demoLogin() {
+  const r = await fetch(`${API}/api/auth/demo`, { method: "POST" });
+  const data = await r.json().catch(() => null);
+  if (!r.ok) redirect(`/login?err=${encodeURIComponent(data?.detail ?? "the demo is unavailable")}`);
+  (await cookies()).set(SESSION_COOKIE, data.token, {
+    httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 24,
+    secure: process.env.NODE_ENV === "production" && process.env.AGENTFORGE_INSECURE_COOKIES !== "1",
+  });
+  redirect("/agents/1");
+}
+
 export async function logout() {
   await send("POST", "/api/auth/logout");
   (await cookies()).delete(SESSION_COOKIE);

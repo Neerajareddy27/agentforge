@@ -39,7 +39,8 @@ export default function Sidebar({ email }: { email: string }) {
       </Link>
       <div className="navgroup">Workspace</div>
       {links.map(({ href, label, icon: Icon, active }) => (
-        <Link key={href} href={href} className="navlink" aria-current={active ? "page" : undefined}><Icon size={16} />{label}</Link>
+        <Link key={href} href={href} className="navlink" aria-current={active ? "page" : undefined}
+          data-write={href === "/" ? undefined : ""}><Icon size={16} />{label}</Link>
       ))}
       <div className="foot">
         <span title={email} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 110 }}>{email}</span>

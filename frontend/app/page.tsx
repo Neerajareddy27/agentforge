@@ -10,7 +10,7 @@ export default async function Agents() {
   return (
     <>
       <PageHeader title="Agents" icon={<Bot size={20} />}
-        actions={<Link href="/agents/new"><button><Plus size={16} />New agent</button></Link>}>
+        actions={<Link href="/agents/new" data-write><button><Plus size={16} />New agent</button></Link>}>
         Each agent is a configuration: model, task, documents and tools. AgentForge runs it, tests it against your cases,
         and exports it as a standalone project.
       </PageHeader>
