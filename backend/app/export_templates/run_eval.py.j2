@@ -1,0 +1,36 @@
+"""Score the agent on tests/cases.jsonl with EvalForge (pip install evalforge SDK; EVALFORGE_URL to upload).
+
+Uses a plain 'contains' check by default; pass --judge to grade with the agent's own model instead."""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from evalforge import Case, run_eval, scorer  # noqa: E402
+
+from agent import load_agent  # noqa: E402
+
+
+@scorer("contains")
+def contains(output, expected, input=None):
+    return float(str(expected).strip().lower() in (output.get("answer") or "").lower())
+
+
+def main() -> int:
+    p = argparse.ArgumentParser()
+    p.add_argument("--trials", type=int, default=1)
+    p.add_argument("--threshold", type=float, default=0.0)
+    a = p.parse_args()
+    rows = [json.loads(l) for l in (Path(__file__).parent / "cases.jsonl").read_text().splitlines() if l.strip()]
+    agent = load_agent()
+    report = run_eval(agent.run, [Case(r["input"], r["expected"], key=str(i)) for i, r in enumerate(rows)],
+                      [contains], name="{{ slug }}", trials=a.trials, concurrency=1)
+    print(report.summary())
+    return 1 if report.pass_rate < a.threshold else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

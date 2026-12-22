@@ -1,0 +1,32 @@
+# AgentForge: dashboard on :3000, API on :8200, Postgres for storage.
+# Model keys come from your shell or a .env file next to this file (GROQ_API_KEY and/or GEMINI_API_KEY).
+# Optional: EVALFORGE_URL pointing at an EvalForge server, for significance-tested comparisons between versions.
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: agentforge, POSTGRES_PASSWORD: agentforge, POSTGRES_DB: agentforge }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U agentforge"], interval: 3s, retries: 10 }
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://agentforge:agentforge@db:5432/agentforge
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      EVALFORGE_URL: ${EVALFORGE_URL:-}
+      AGENTFORGE_LLM_RPM: ${AGENTFORGE_LLM_RPM:-12}
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["8200:8200"]
+
+  frontend:
+    build: ./frontend
+    environment:
+      AGENTFORGE_API_URL: http://backend:8200
+      AGENTFORGE_PUBLIC_API_URL: http://localhost:8200
+      AGENTFORGE_INSECURE_COOKIES: "1"   # plain-http demo; remove when serving over HTTPS
+    depends_on: [backend]
+    ports: ["3000:3000"]
+
+volumes:
+  pgdata:

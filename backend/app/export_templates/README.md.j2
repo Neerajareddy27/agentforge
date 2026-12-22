@@ -1,0 +1,33 @@
+# {{ name }}
+
+{{ description or "An AI agent exported from AgentForge." }}
+
+- **Type:** {{ kind }}
+- **Model:** `{{ spec.model.provider }}/{{ spec.model.model }}`
+- **Exported from:** AgentForge, version {{ version }} of this agent
+{%- if n_chunks %}
+- **Knowledge base:** {{ n_chunks }} passages from {{ documents|join(", ") }}
+{%- endif %}
+{%- if spec.tools %}
+- **Tools:** {% for t in spec.tools %}`{{ t.name }}`{% if not loop.last %}, {% endif %}{% endfor %}
+{%- endif %}
+
+## Run it
+```bash
+python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+cp .env.example .env              # add {{ key_env }}
+python -m agent "{{ example_question }}"     # one question from the command line
+uvicorn app:app --port 8080       # or serve it: POST /chat {"message": "..."}
+```
+Or with Docker: `docker build -t {{ slug }} . && docker run --env-file .env -p 8080:8080 {{ slug }}`
+
+## Test it
+`tests/cases.jsonl` holds the {{ n_cases }} approved test cases. With the [EvalForge](https://github.com/Neerajareddy27/evalforge)
+SDK installed, `python tests/run_eval.py` scores the agent on them (add `--trials 3` for repeated runs).
+
+## How it works
+`agent/runtime.py` runs a LangGraph tool loop: the model either answers or calls a tool
+({% if spec.knowledge.enabled %}`search_documents` over `agent/knowledge.json`{% endif %}{% if spec.knowledge.enabled and spec.tools %} and {% endif %}{% if spec.tools %}the HTTP tools in `agent/spec.json`{% endif %}{% if not spec.knowledge.enabled and not spec.tools %}no tools are configured{% endif %}),
+reads the result, and continues until it answers. HTTP tools only reach public addresses
+(set `AGENTFORGE_ALLOW_PRIVATE_TOOLS=1` to allow internal ones in development).
+The configuration lives in `agent/spec.json`; edit it or re-export from AgentForge.

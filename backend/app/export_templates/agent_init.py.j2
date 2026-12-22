@@ -1,0 +1,19 @@
+"""The {{ name }} agent, exported from AgentForge (version {{ version }})."""
+
+import json
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+from .runtime import AgentRuntime
+from .spec import AgentSpec
+
+HERE = Path(__file__).parent
+load_dotenv()
+
+
+def load_agent(llm=None) -> AgentRuntime:
+    spec = AgentSpec.model_validate(json.loads((HERE / "spec.json").read_text()))
+    kb = HERE / "knowledge.json"
+    chunks = json.loads(kb.read_text()) if kb.exists() else []
+    return AgentRuntime(spec, chunks, llm=llm)

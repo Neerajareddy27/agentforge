@@ -1,0 +1,11 @@
+import sys
+
+from . import load_agent
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        raise SystemExit('usage: python -m agent "your question"')
+    out = load_agent().run(" ".join(sys.argv[1:]))
+    print(out["answer"])
+    for c in out["citations"]:
+        print(f"  source: {c['document']} #{c['idx']}")
