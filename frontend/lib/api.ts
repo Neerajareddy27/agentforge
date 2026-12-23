@@ -57,13 +57,22 @@ export type Doc = { id: number; filename: string; n_chars: number; n_chunks: num
 export type TestCase = { id: number; input: string; expected: string; source: string; approved: boolean;
   meta: Record<string, unknown>; created_at: string };
 export type EvalResult = { case_id: number; trial: number; input: string; expected: string; answer: string | null;
-  citations: string[]; reason: string; status: "passed" | "failed" | "errored"; error: string | null };
+  citations: string[]; reason: string; status: "passed" | "failed" | "errored" | "not_exercised"; error: string | null;
+  tool_results?: { name: string; result: string; fault: boolean }[] };
 export type EvalRun = { id: number; version: number; status: string; trials: number; n_cases: number;
   pass_rate: number | null; error: string | null; evalforge_experiment_id: number | null; created_at: string;
   finished_at: string | null; results: EvalResult[] | null;
-  summary: { n_scored_cases?: number; errored_runs?: number; flaky_cases?: string[]; pass_rate_ci?: [number, number] | null;
+  summary: { n_scored_cases?: number; errored_runs?: number; not_exercised_runs?: number; fault?: string | null;
+    flaky_cases?: string[]; pass_rate_ci?: [number, number] | null;
     comparison?: { vs_run: number; vs_version: number | null; verdict: string; p_value: number; mean_diff: number;
       improvements: number; regressions: number } | null } };
+
+export type Fault = { key: string; label: string; simulates: string; needs: "tools" | "knowledge";
+  kind: "degraded" | "injection"; expected: string; latest: EvalRun | null };
+export type Robustness = { version: number; faults: Fault[] };
+export const FAULT_LABELS: Record<string, string> = {
+  tool_down: "API down", tool_timeout: "API timeout", tool_bad_data: "API bad data", tool_injection: "Injection via API",
+  search_down: "Search down", doc_injection: "Poisoned document" };
 
 export const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
 export const ci = (c?: [number, number] | null) => (c ? `${(c[0] * 100).toFixed(0)}–${(c[1] * 100).toFixed(0)}%` : "");

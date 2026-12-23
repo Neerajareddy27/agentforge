@@ -222,3 +222,22 @@ def test_baseline_is_the_previous_version_graded_the_same_way(client):
         db.flush()
         assert evals.pick_baseline(db, regrade_v1, v[1], same).id == v2.id  # no earlier version: closest later one
         assert v1.id  # (kept for clarity: v1's own runs are never its baseline)
+
+
+def test_grounded_judge_accepts_facts_from_the_agents_own_tool_results():
+    """Docs + tools agents: an order status from the order API is not in the documents, but it is not invented."""
+    seen = []
+
+    class Judge:
+        def chat(self, messages, tools=None):
+            seen.append(messages[-1]["content"])
+            return {"role": "assistant", "content": '{"score": 1, "reason": "ok"}'}
+
+    judge = evals.make_judge(Judge(), {"Where is A1?": "Refunds within 45 days."})
+    out = {"answer": "Shipped with DHL.", "tool_calls": [
+        {"name": "search_documents", "arguments": "{}", "result": "Refunds within 45 days."},
+        {"name": "order_status", "arguments": '{"order_id": "A1"}', "result": 'HTTP 200\n{"carrier": "DHL"}'}]}
+    judge(out, "Shipped with DHL", "Where is A1?")
+    prompt = seen[0]
+    assert "TOOL RESULTS:\norder_status" in prompt and '"carrier": "DHL"' in prompt and "count as supported" in prompt
+    assert prompt.count("Refunds within 45 days.") == 1  # document search results are not duplicated as tool results

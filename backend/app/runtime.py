@@ -15,7 +15,7 @@ from typing import Any, Callable, Protocol, TypedDict
 
 from langgraph.graph import END, StateGraph
 
-from . import http_tools, knowledge
+from . import faults, http_tools, knowledge
 from .spec import AgentSpec, providers
 
 try:  # optional: traces go to EvalForge when its SDK is installed and EVALFORGE_URL is set
@@ -174,8 +174,10 @@ class State(TypedDict):
 
 class AgentRuntime:
     def __init__(self, spec: AgentSpec, chunks: list[dict] | None = None, llm: LLM | None = None,
-                 http_client=None, resolver=None):
+                 http_client=None, resolver=None, fault: str | None = None):
+        """fault: a key of faults.FAULTS to break part of the environment on purpose (robustness tests only)."""
         self.spec = spec
+        self.fault = fault
         self.chunks = chunks or []
         self.llm = llm or LLM_FACTORY(spec)
         self.tools = tool_schemas(spec)
@@ -183,17 +185,24 @@ class AgentRuntime:
         self._http_client, self._resolver = http_client, resolver
         self.graph = self._build()
 
-    def _run_tool(self, name: str, raw_args: str) -> tuple[str, list[dict]]:
+    def _run_tool(self, name: str, raw_args: str) -> tuple[str, list[dict], bool]:
+        """(result text, citations, whether an injected fault shaped the result)"""
         try:
             args = json.loads(raw_args or "{}")
             if not isinstance(args, dict):
                 raise ValueError("arguments must be a JSON object")
         except ValueError as e:
-            return f"error: invalid arguments: {e}", []
+            return f"error: invalid arguments: {e}", [], False
+        injected = False
         with span(f"tool.{name}", kind="tool", input=args) as s:
             if name == "search_documents" and self.spec.knowledge.enabled:
                 hits = knowledge.search(str(args.get("query", "")), self.chunks, self.spec.knowledge.top_k)
-                if not hits:
+                broken, hits2 = faults.search_output(self.fault, hits, self.chunks)
+                injected = broken is not None or hits2 is not hits
+                hits = hits2
+                if broken is not None:
+                    out, cites = broken, []
+                elif not hits:
                     out, cites = "No matching passages found in the documents.", []
                 else:
                     out = "\n\n".join(f"[{h['document']} #{h['idx']}]\n{h['text']}" for h in hits)
@@ -203,11 +212,14 @@ class AgentRuntime:
                 kw = {"client": self._http_client} if self._http_client else {}
                 if self._resolver:
                     kw["resolver"] = self._resolver
-                out, cites = http_tools.call(self.http_tools[name], args, **kw), []
+                real = lambda: http_tools.call(self.http_tools[name], args, **kw)  # noqa: E731
+                broken = faults.tool_output(self.fault, real)
+                injected = broken is not None
+                out, cites = (broken if injected else real()), []
             else:
                 out, cites = f"error: unknown tool '{name}'", []
             s.output = out[:2000]
-            return out, cites
+            return out, cites, injected
 
     def _build(self):
         def agent(state: State) -> dict:
@@ -225,9 +237,12 @@ class AgentRuntime:
             msgs, cites, log = list(state["messages"]), list(state["citations"]), list(state["tool_log"])
             for tc in state["messages"][-1]["tool_calls"]:
                 fn = tc["function"]
-                out, new = self._run_tool(fn["name"], fn["arguments"])
-                cites += new
-                log.append({"name": fn["name"], "arguments": fn["arguments"], "result": out[:500]})
+                out, new, injected = self._run_tool(fn["name"], fn["arguments"])
+                cites += [c for c in new if c["idx"] != -1]  # never cite the planted passage as a source
+                entry = {"name": fn["name"], "arguments": fn["arguments"], "result": out[:4000]}
+                if injected:
+                    entry["fault"] = self.fault
+                log.append(entry)
                 msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": out})
             return {"messages": msgs, "citations": cites, "tool_log": log}
 

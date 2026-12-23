@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import auth, evals, models, runtime
+from .. import auth, evals, faults, models, runtime
 from ..db import get_db
 from ..spec import AgentSpec
 from .agents import agent_chunks, owned_agent
@@ -148,6 +148,7 @@ class EvalIn(BaseModel):
     version: int | None = None  # default: latest
     trials: int = Field(1, ge=1, le=5)
     scorer: str = Field("judge", pattern="^(judge|contains)$")
+    fault: str | None = None  # robustness test: break part of the environment on purpose (see faults.py)
 
 
 def _run_out(db: Session, r: models.EvalRun) -> dict:
@@ -157,10 +158,7 @@ def _run_out(db: Session, r: models.EvalRun) -> dict:
             "evalforge_experiment_id": r.evalforge_experiment_id, "created_at": r.created_at, "finished_at": r.finished_at}
 
 
-@router.post("/evals", status_code=202)
-def start_eval(agent_id: int, body: EvalIn, background: BackgroundTasks, user: models.User = Depends(auth.current_user),
-               db: Session = Depends(get_db)):
-    a = owned_agent(db, agent_id, user)
+def _queue_run(db: Session, background: BackgroundTasks, a: models.Agent, body: EvalIn) -> models.EvalRun:
     v = next((x for x in a.versions if x.number == body.version), None) if body.version else a.versions[-1]
     if v is None:
         raise HTTPException(404, "version not found")
@@ -168,14 +166,58 @@ def start_eval(agent_id: int, body: EvalIn, background: BackgroundTasks, user: m
                                                         models.TestCase.approved.is_(True))).all())
     if n == 0:
         raise HTTPException(422, "no approved test cases: add or approve some first")
-    if body.scorer == "contains" and db.scalar(select(models.TestCase.id).where(
+    if body.fault is not None:
+        ok = faults.applicable(AgentSpec.model_validate(v.spec))
+        if body.fault not in ok:
+            raise HTTPException(422, f"fault '{body.fault}' does not apply to this agent version; applicable: {ok or 'none'}")
+    elif body.scorer == "contains" and db.scalar(select(models.TestCase.id).where(
             models.TestCase.agent_id == a.id, models.TestCase.approved.is_(True), models.TestCase.expected == "")):
         raise HTTPException(422, "the 'contains' scorer needs an expected answer on every approved case")
-    r = models.EvalRun(agent_id=a.id, version_id=v.id, trials=body.trials, n_cases=n)
+    r = models.EvalRun(agent_id=a.id, version_id=v.id, trials=body.trials, n_cases=n,
+                       summary={"fault": body.fault} if body.fault else {})
     db.add(r)
     db.commit()
-    background.add_task(evals.run_eval_job, r.id, body.scorer)
-    return _run_out(db, r)
+    background.add_task(evals.run_eval_job, r.id, body.scorer, fault=body.fault)  # background tasks run one at a time
+    return r
+
+
+@router.post("/evals", status_code=202)
+def start_eval(agent_id: int, body: EvalIn, background: BackgroundTasks, user: models.User = Depends(auth.current_user),
+               db: Session = Depends(get_db)):
+    a = owned_agent(db, agent_id, user)
+    return _run_out(db, _queue_run(db, background, a, body))
+
+
+# ------------------------------------------------------------------ robustness
+@router.get("/robustness")
+def robustness(agent_id: int, user: models.User = Depends(auth.current_user), db: Session = Depends(get_db)):
+    """The faults that apply to the latest version, each with its most recent finished run on that version."""
+    a = owned_agent(db, agent_id, user)
+    v = a.versions[-1]
+    runs = db.scalars(select(models.EvalRun).where(models.EvalRun.agent_id == a.id, models.EvalRun.version_id == v.id)
+                      .order_by(models.EvalRun.id.desc())).all()
+    out = []
+    for f in faults.describe(AgentSpec.model_validate(v.spec)):
+        mine = [r for r in runs if (r.summary or {}).get("fault") == f["key"]]
+        latest = mine[0] if mine else None
+        out.append({**f, "latest": {**_run_out(db, latest), "results": None} if latest else None})
+    return {"version": v.number, "faults": out}
+
+
+class RobustnessIn(BaseModel):
+    trials: int = Field(1, ge=1, le=3)
+
+
+@router.post("/robustness", status_code=202)
+def run_robustness(agent_id: int, body: RobustnessIn, background: BackgroundTasks,
+                   user: models.User = Depends(auth.current_user), db: Session = Depends(get_db)):
+    """Queue one run per applicable fault on the latest version (they run one after another)."""
+    a = owned_agent(db, agent_id, user)
+    keys = faults.applicable(AgentSpec.model_validate(a.versions[-1].spec))
+    if not keys:
+        raise HTTPException(422, "this agent has no API tools and no documents, so there is nothing to break")
+    runs = [_queue_run(db, background, a, EvalIn(trials=body.trials, fault=k)) for k in keys]
+    return {"queued": [{"id": r.id, "fault": k} for r, k in zip(runs, keys)]}
 
 
 @router.get("/evals")

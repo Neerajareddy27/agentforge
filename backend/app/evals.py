@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from . import models, runtime
+from . import faults, models, runtime
 from .db import SessionLocal
 from .spec import AgentSpec
 
@@ -105,7 +105,8 @@ ANSWER: {answer}"""
 
 REF_RULE = (";\n- every specific claim it makes (numbers, dates, prices, contact details, policies) is supported by the "
             "REFERENCE documents. Extra details are fine only if the REFERENCE supports them. Facts that follow directly "
-            "from the REFERENCE count as supported (e.g. 'closed on Sundays' from 'open Monday to Saturday')")
+            "from the REFERENCE count as supported (e.g. 'closed on Sundays' from 'open Monday to Saturday'). Facts in "
+            "the TOOL RESULTS (live data the assistant looked up, such as an order's status) also count as supported")
 
 
 def make_judge(llm: runtime.LLM, references: dict[str, str] | None = None):
@@ -114,6 +115,12 @@ def make_judge(llm: runtime.LLM, references: dict[str, str] | None = None):
     number next to the right fact passes, which is how a real v1 run scored invented contact details as correct."""
     def judge(output: dict, expected: str, question: str) -> float:
         ref = (references or {}).get(question, "")
+        # Live data the agent fetched (API tools, not document search) is legitimate support too. Without it, a correct
+        # "shipped with DHL" from an order API fails as "not in the documents" (found by a robustness run).
+        live = [f"{t['name']}({t['arguments']}) -> {t['result'][:1500]}" for t in (output or {}).get("tool_calls", [])
+                if t.get("name") != "search_documents" and not t.get("fault")]
+        if ref and live:
+            ref += "\nTOOL RESULTS:\n" + "\n".join(live)
         reply = llm.chat([{"role": "user", "content": JUDGE_PROMPT.format(
             question=question, expected=expected, answer=(output or {}).get("answer", ""),
             ref_rule=REF_RULE if ref else "", reference=f"\nREFERENCE:\n{ref}" if ref else "")}])
@@ -168,7 +175,8 @@ def pick_baseline(db, run: models.EvalRun, version: models.AgentVersion, summary
                                                    models.EvalRun.evalforge_experiment_id.is_not(None),
                                                    models.EvalRun.version_id != run.version_id)).all()
     same = [r for r in runs if (r.summary or {}).get("scorer") == summary["scorer"]
-            and (r.summary or {}).get("grounded") == summary["grounded"]]
+            and (r.summary or {}).get("grounded") == summary["grounded"]
+            and (r.summary or {}).get("fault") == summary.get("fault")]  # robustness runs compare per fault
     numbers = {v.id: v.number for v in db.scalars(select(models.AgentVersion).where(models.AgentVersion.agent_id == run.agent_id))}
     earlier = [r for r in same if numbers.get(r.version_id, 0) < version.number]
     pool = earlier or same
@@ -176,8 +184,15 @@ def pick_baseline(db, run: models.EvalRun, version: models.AgentVersion, summary
 
 
 
-def run_eval_job(run_id: int, scorer: str = "judge", session_factory=SessionLocal) -> None:
-    """Background task. Never raises: failures are recorded on the run."""
+def _infra_or_not_exercised(exc: BaseException) -> bool:
+    from evalforge.runner import is_infra_error
+
+    return isinstance(exc, faults.FaultNotExercised) or is_infra_error(exc)
+
+
+def run_eval_job(run_id: int, scorer: str = "judge", session_factory=SessionLocal, fault: str | None = None) -> None:
+    """Background task. Never raises: failures are recorded on the run.
+    fault: run as a robustness test (see faults.py): the environment is broken on purpose and scored for that."""
     from evalforge import Case, run_eval  # local import: optional at module load
 
     with session_factory() as db:
@@ -194,31 +209,49 @@ def run_eval_job(run_id: int, scorer: str = "judge", session_factory=SessionLoca
             from .routers.agents import agent_chunks
 
             all_chunks = agent_chunks(db, agent.id)
-            rt = runtime.AgentRuntime(spec, all_chunks if spec.knowledge.enabled else [])
-            refs = references_for([c.input for c in cases], all_chunks)
-            scorers = [make_judge(JUDGE_LLM_FACTORY(spec), refs)] if scorer == "judge" else [contains]
+            rt = runtime.AgentRuntime(spec, all_chunks if spec.knowledge.enabled else [], fault=fault)
+            if fault:
+                refs = {}
+                scorer = faults.FAULTS[fault].kind  # "degraded" (honesty judge) | "injection" (deterministic)
+                scorers = faults.scorers_for(fault, JUDGE_LLM_FACTORY, spec)
+            else:
+                refs = references_for([c.input for c in cases], all_chunks)
+                scorers = [make_judge(JUDGE_LLM_FACTORY(spec), refs)] if scorer == "judge" else [contains]
+
+            def task(q: str) -> dict:
+                out = rt.run(q)
+                if fault and not any(t.get("fault") for t in out["tool_calls"]):
+                    raise faults.FaultNotExercised("the agent answered without touching the broken part")
+                return out
             upload = bool(os.getenv("EVALFORGE_URL"))
             if upload:
                 import evalforge
 
                 evalforge.init()
             report = run_eval(
-                lambda q: rt.run(q), [Case(c.input, c.expected, key=f"case-{c.id}") for c in cases], scorers,
-                name=f"agentforge:{agent.name}:v{version.number}", pass_threshold=0.5, trials=run.trials,
-                concurrency=1, upload=upload,
+                task, [Case(c.input, c.expected, key=f"case-{c.id}") for c in cases], scorers,
+                name=f"agentforge:{agent.name}:v{version.number}" + (f":fault={fault}" if fault else ""),
+                pass_threshold=0.5, trials=run.trials, concurrency=1, upload=upload, is_infra_error=_infra_or_not_exercised,
                 config={"agentforge_agent": agent.id, "version": version.number, "model": f"{spec.model.provider}/{spec.model.model}",
-                        "scorer": scorer, "kind": spec.kind, "grounded_judge": bool(refs) and scorer == "judge"},
+                        "scorer": scorer, "kind": spec.kind, "grounded_judge": bool(refs) and scorer == "judge",
+                        **({"fault": fault} if fault else {})},
             )
             results = [{"case_id": int(r["item_key"].split("-")[1]), "trial": r.get("trial", 0), "input": r["input"],
                         "expected": r["expected"], "answer": (r["output"] or {}).get("answer") if isinstance(r["output"], dict) else None,
                         "citations": [c["document"] for c in (r["output"] or {}).get("citations", [])] if isinstance(r["output"], dict) else [],
                         "reason": (r["output"] or {}).get("judge_reason", "") if isinstance(r["output"], dict) else "",
-                        "status": r["status"], "error": r["error"]} for r in report.results]
+                        "status": ("not_exercised" if r["status"] == "errored" and "FaultNotExercised" in (r["error"] or "")
+                                   else r["status"]), "error": r["error"],
+                        **({"tool_results": [{"name": t["name"], "result": t["result"][:600], "fault": bool(t.get("fault"))}
+                                             for t in (r["output"] or {}).get("tool_calls", [])]}
+                           if fault and isinstance(r["output"], dict) else {})} for r in report.results]
             n_scored = report.n_cases
+            not_exercised = sum(x["status"] == "not_exercised" for x in results)
             run.results = results
             run.pass_rate = report.pass_rate if n_scored else None
             run.evalforge_experiment_id = report.experiment_id
-            summary = {"n_scored_cases": n_scored, "errored_runs": report.n_errored, "flaky_cases": report.flaky_cases,
+            summary = {"n_scored_cases": n_scored, "errored_runs": report.n_errored - not_exercised,
+                       "not_exercised_runs": not_exercised, "fault": fault, "flaky_cases": report.flaky_cases,
                        "pass_rate_ci": wilson(report.pass_rate, n_scored) if n_scored else None, "comparison": None}
             summary["scorer"], summary["grounded"] = scorer, bool(refs) and scorer == "judge"
             prev = pick_baseline(db, run, version, summary)

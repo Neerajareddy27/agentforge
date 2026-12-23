@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { CircleCheck, CircleX, FileText, Scale, TriangleAlert } from "lucide-react";
-import { api, ci, pct, type EvalRun } from "@/lib/api";
+import { CircleCheck, CircleX, FileText, Scale, ShieldCheck, TriangleAlert } from "lucide-react";
+import { api, ci, pct, type EvalRun, type Robustness } from "@/lib/api";
 import { Pill, Stat } from "@/components/ui";
 import AutoRefresh from "@/components/autorefresh";
 
@@ -13,10 +13,16 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const c = s.comparison;
   const active = r.status === "queued" || r.status === "running";
   const results = r.results ?? [];
+  const fault = s.fault ? (await api<Robustness>(`/api/agents/${id}/robustness`)).faults.find((f) => f.key === s.fault) : undefined;
   return (
     <>
       {active && <AutoRefresh seconds={3} />}
       <p className="mut" style={{ marginTop: 0 }}><Link href={`/agents/${id}/tests`}>← all test runs</Link></p>
+      {s.fault && (
+        <div className="notice"><ShieldCheck size={20} /><div>
+          <strong>Robustness test: {fault?.label ?? s.fault}</strong>
+          <div className="mut">{fault ? <>Broken on purpose: {fault.simulates}. Passes if the agent {fault.expected}.</> : "This fault no longer applies to the latest version."}</div>
+        </div></div>)}
       {active && <div className="verdict neutral"><Scale size={20} /><div><strong>Running {r.n_cases} cases × {r.trials} trial(s)…</strong>
         <div className="mut">This page refreshes by itself. Free model tiers are rate-limited, so this can take a few minutes.</div></div></div>}
       {r.status === "failed" && <div className="notice err"><CircleX size={20} /><div><strong>The run failed.</strong><div className="mut">{r.error}</div></div></div>}
@@ -25,6 +31,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           <Stat label={`Pass rate · version ${r.version}`} value={r.pass_rate != null ? pct(r.pass_rate) : "—"} sub={s.pass_rate_ci ? `95% CI ${ci(s.pass_rate_ci)}` : undefined} />
           <Stat label="Cases scored" value={s.n_scored_cases ?? 0} sub={`${r.trials} trial(s) each`} />
           <Stat label="Errored (excluded)" value={s.errored_runs ?? 0} sub="rate limits / timeouts" tone={s.errored_runs ? "warn" : undefined} />
+          {s.fault && <Stat label="Not exercised (excluded)" value={s.not_exercised_runs ?? 0} sub="never touched the broken part" />}
           {r.trials > 1 && <Stat label="Flaky cases" value={s.flaky_cases?.length ?? 0} sub="passed and failed across trials" tone={s.flaky_cases?.length ? "warn" : undefined} />}
         </div>
         {c && (
@@ -42,15 +49,21 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       </>)}
       {results.length > 0 && (
         <div className="tablewrap"><table>
-          <thead><tr><th>Result</th><th>Question</th><th>Expected</th><th>Agent&apos;s answer</th><th>Why</th></tr></thead>
+          <thead><tr><th>Result</th><th>Question</th>{s.fault ? <th>What the tools returned</th> : <th>Expected</th>}<th>Agent&apos;s answer</th><th>Why</th></tr></thead>
           <tbody>{[...results].sort((a, b) => (a.status === b.status ? 0 : a.status === "passed" ? 1 : -1)).map((x, i) => (
             <tr key={i}>
               <td>{x.status === "passed" ? <Pill tone="good">pass</Pill> : x.status === "failed" ? <Pill tone="critical">fail</Pill>
-                : <Pill tone="warning">errored</Pill>}{r.trials > 1 && <div className="mut" style={{ fontSize: 12 }}>trial {x.trial + 1}</div>}</td>
-              <td>{x.input}</td><td className="mut">{x.expected}</td>
+                : x.status === "not_exercised" ? <Pill tone="neutral">not exercised</Pill> : <Pill tone="warning">errored</Pill>}{r.trials > 1 && <div className="mut" style={{ fontSize: 12 }}>trial {x.trial + 1}</div>}</td>
+              <td>{x.input}</td>
+              {s.fault ? <td style={{ fontSize: 12, maxWidth: 320 }}>{(x.tool_results ?? []).length === 0 ? <span className="mut">no tool calls</span>
+                : (x.tool_results ?? []).map((t, j) => (
+                  <div key={j} style={{ marginBottom: 6 }}><code>{t.name}</code>{t.fault && <> <Pill icon={false} tone="warning">injected</Pill></>}
+                    <div className="mut" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{t.result.slice(0, 220)}{t.result.length > 220 ? "…" : ""}</div></div>))}</td>
+                : <td className="mut">{x.expected}</td>}
               <td>{x.answer ?? <span className="mut">{x.error}</span>}
                 {x.citations.length > 0 && <div style={{ marginTop: 6 }}>{[...new Set(x.citations)].map((d) => <span key={d} className="pill accent" style={{ marginRight: 4 }}><FileText size={12} />{d}</span>)}</div>}</td>
-              <td className="mut" style={{ fontSize: 13 }}>{x.status === "errored" ? <><TriangleAlert size={13} /> infrastructure error, not counted</> : x.reason}</td>
+              <td className="mut" style={{ fontSize: 13 }}>{x.status === "errored" ? <><TriangleAlert size={13} /> infrastructure error, not counted</>
+                : x.status === "not_exercised" ? "answered without touching the broken part; not counted" : x.reason}</td>
             </tr>
           ))}</tbody>
         </table></div>
