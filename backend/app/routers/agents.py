@@ -6,9 +6,9 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import auth, demo, export, knowledge, models, runtime
+from .. import auth, demo, export, http_tools, knowledge, models, runtime
 from ..db import get_db
-from ..spec import AgentSpec, available_providers, check_provider
+from ..spec import AgentSpec, HttpTool, available_providers, check_provider
 
 router = APIRouter(prefix="/api", tags=["agents"])
 
@@ -227,6 +227,45 @@ def search_documents(agent_id: int, q: str, k: int = 5, user: models.User = Depe
     """See exactly what retrieval returns for a query (debugging the knowledge base)."""
     owned_agent(db, agent_id, user)
     return knowledge.search(q, agent_chunks(db, agent_id), min(max(k, 1), 20))
+
+
+# ------------------------------------------------------------------ tool editor
+class ToolTestIn(BaseModel):
+    tool: dict[str, Any]
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/tools/test")
+def test_tool(body: ToolTestIn, user: models.User = Depends(auth.current_user)):
+    """Try a tool definition once, before saving it, through exactly the code path the agent uses (same SSRF guard,
+    no redirects, same timeout and size cap). Returns the request that was made and what the agent would see."""
+    try:
+        tool = HttpTool.model_validate(body.tool)
+    except ValidationError as e:
+        raise HTTPException(422, e.errors(include_url=False, include_context=False)) from e
+    args = {p.name: _coerce(body.args[p.name], p.type) for p in tool.params if body.args.get(p.name) not in (None, "")}
+    try:
+        url, payload = http_tools.build_request(tool, args)
+    except ValueError as e:
+        return {"ok": False, "request": None, "result": f"error: {e}"}
+    result = http_tools.call(tool, args)
+    status = result.split("\n", 1)[0]
+    return {"ok": status.startswith("HTTP 2"), "request": {"method": tool.method, "url": url, "json": payload},
+            "result": result}
+
+
+def _coerce(v: Any, t: str) -> Any:
+    """Form fields arrive as text; send them as the type the model would (so a test matches a real call)."""
+    try:
+        if t == "integer":
+            return int(v)
+        if t == "number":
+            return float(v)
+        if t == "boolean":
+            return v if isinstance(v, bool) else str(v).lower() in ("1", "true", "yes", "on")
+    except (TypeError, ValueError):
+        pass
+    return v
 
 
 # ------------------------------------------------------------------ chat

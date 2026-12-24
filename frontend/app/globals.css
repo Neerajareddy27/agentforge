@@ -247,3 +247,21 @@ main.content { min-width: 0; }
 /* public demo: hide everything that writes (the API refuses writes anyway) */
 body[data-readonly] [data-write] { display: none !important; }
 .demobar { background: var(--tint-accent); border-radius: 10px; padding: 10px 14px; margin-bottom: 18px; font-size: 13.5px; }
+
+/* tool editor */
+.toolcard { border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
+.toolcard label { display: flex; flex-direction: column; gap: 4px; }
+.toolcard input { width: 100%; }
+.toolcard .sub { font-weight: 600; margin-top: 4px; }
+.toolcard .sub .mut { font-weight: 400; font-size: 13px; }
+.toolcard button.ghost { align-self: flex-start; }
+.toolcard .mono, .box.mono { font-family: ui-monospace, monospace; font-size: 12.5px; }
+.paramrow { display: grid; grid-template-columns: minmax(120px, 1fr) 110px minmax(160px, 2fr) auto auto; gap: 8px; align-items: center; }
+.paramrow.headers { grid-template-columns: minmax(120px, 1fr) minmax(160px, 2fr) auto; }
+.paramrow.tryrow { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.paramrow .check { flex-direction: row; align-items: center; gap: 6px; font-weight: 400; white-space: nowrap; }
+.paramrow .check input { width: auto; min-height: 0; }
+.toolcard button.icon { padding: 6px 8px; }
+.toolcard .issues { margin: 0; padding-left: 18px; font-size: 13px; }
+.testbox { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
+@media (max-width: 720px) { .paramrow { grid-template-columns: 1fr 1fr; } }

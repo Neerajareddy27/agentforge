@@ -1,17 +1,9 @@
 import { BookOpen, Cpu, MessageSquareText, Wrench } from "lucide-react";
 import type { Providers, Spec } from "@/lib/api";
+import ToolEditor from "./tooleditor";
 
-const TOOL_EXAMPLE = `[
-  {
-    "name": "order_status",
-    "description": "Look up an order's shipping status by order number",
-    "method": "GET",
-    "url": "https://api.example.com/orders/{order_id}",
-    "params": [{ "name": "order_id", "description": "the order number" }]
-  }
-]`;
 
-/** The spec part of the wizard / settings form. Plain form fields: works without client JavaScript. */
+/** The spec part of the wizard / settings form. Tools use a client-side editor that writes JSON into a hidden field. */
 export default function SpecFields({ providers, spec }: { providers: Providers; spec?: Spec }) {
   const current = spec ? `${spec.model.provider}:${spec.model.model}` : undefined;
   return (
@@ -51,11 +43,7 @@ export default function SpecFields({ providers, spec }: { providers: Providers; 
 
       <section className="card">
         <h3><Wrench size={17} />Tools (HTTP APIs)</h3>
-        <label className="choice"><input type="checkbox" name="use_tools" defaultChecked={Boolean(spec?.tools.length)} />
-          <span><b>Let the agent call APIs</b><span className="mut">Public HTTPS endpoints only: internal and private addresses are blocked for safety.
-            Use <code>{"{param}"}</code> in the URL for values the agent fills in.</span></span></label>
-        <textarea className="code" name="tools" style={{ marginTop: 10 }}
-          defaultValue={spec?.tools.length ? JSON.stringify(spec.tools, null, 2) : TOOL_EXAMPLE} />
+        <ToolEditor initial={spec?.tools ?? []} enabled={Boolean(spec?.tools.length)} />
       </section>
     </>
   );

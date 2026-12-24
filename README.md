@@ -12,7 +12,9 @@ every project. AgentForge turns that into configuration:
 
 1. **Describe** the task in plain language and choose a model (Groq, Gemini or any OpenAI-compatible endpoint).
 2. **Add knowledge**: upload PDFs, Markdown or text; the agent searches them and cites sources.
-3. **Add tools**: HTTP APIs the agent may call, with parameters it fills in.
+3. **Add tools**: HTTP APIs the agent may call, with parameters it fills in. A form editor checks the definition as you
+   type and has a **Test this call** button that makes one real request through the same safety checks the agent uses
+   and shows exactly what the agent would read (JSON editing is still there for power users).
 4. **Test**: write cases, upload a file, or let AgentForge draft cases from your documents (you approve them).
    Every version is evaluated; with EvalForge connected you get confidence intervals and a significance verdict
    against the previous version.
@@ -145,6 +147,7 @@ Local development: `pip install -e "backend[dev]"` plus the EvalForge SDK (`pip 
 | `POST/GET /api/agents/{id}/evals[/{run}]` | Test runs (background); `"fault": "<key>"` makes one a robustness run |
 | `GET/POST /api/agents/{id}/robustness` | Faults that apply to the latest version, with results · run them all |
 | `GET /api/agents/{id}/export?version=` | Download the project as a zip |
+| `POST /api/tools/test` | Try a tool definition once before saving it (same SSRF guard, timeout and size cap as the agent) |
 
 Other users' agents return 404, not 403, so ids can't be probed.
 
@@ -169,7 +172,7 @@ keeps unrelated questions out of meaning search and leaves that last case to BM2
 small and written for this purpose, so treat the numbers as a sanity check rather than a general result. The model's recommended query prefix made results slightly worse here and is not used.
 
 ## Tests
-`cd backend && pytest`: 49 tests with a scripted fake model and a fake embedding model (no API calls, no download):
+`cd backend && pytest`: 52 tests with a scripted fake model and a fake embedding model (no API calls, no download):
 auth and isolation between users, the SSRF guard against internal addresses and redirects, hybrid retrieval (vectors
 stored, backfilled, recomputed after a model change, deleted with the document), the runtime loop, drafting and de-duplication, evals with
 trials and rate-limit errors, baseline selection, every robustness fault and its scoring, and an export run in a separate Python process. CI runs them on SQLite
@@ -187,7 +190,7 @@ and Postgres and builds the dashboard. `docker compose up` was verified end to e
 - One user per workspace; no teams yet.
 
 ## Roadmap
-More export templates (other frameworks) · a tool editor in the wizard · scheduled
+More export templates (other frameworks) · scheduled
 re-tests and alerts · teams and shared agents.
 
 ## License
