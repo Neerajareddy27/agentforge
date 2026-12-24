@@ -13,6 +13,8 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const c = s.comparison;
   const active = r.status === "queued" || r.status === "running";
   const results = r.results ?? [];
+  // failures first; runs that were not scored go last
+  const ORDER = ["failed", "passed", "errored", "not_exercised"];
   const fault = s.fault ? (await api<Robustness>(`/api/agents/${id}/robustness`)).faults.find((f) => f.key === s.fault) : undefined;
   return (
     <>
@@ -50,7 +52,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       {results.length > 0 && (
         <div className="tablewrap"><table>
           <thead><tr><th>Result</th><th>Question</th>{s.fault ? <th>What the tools returned</th> : <th>Expected</th>}<th>Agent&apos;s answer</th><th>Why</th></tr></thead>
-          <tbody>{[...results].sort((a, b) => (a.status === b.status ? 0 : a.status === "passed" ? 1 : -1)).map((x, i) => (
+          <tbody>{[...results].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status)).map((x, i) => (
             <tr key={i}>
               <td>{x.status === "passed" ? <Pill tone="good">pass</Pill> : x.status === "failed" ? <Pill tone="critical">fail</Pill>
                 : x.status === "not_exercised" ? <Pill tone="neutral">not exercised</Pill> : <Pill tone="warning">errored</Pill>}{r.trials > 1 && <div className="mut" style={{ fontSize: 12 }}>trial {x.trial + 1}</div>}</td>
@@ -60,7 +62,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
                   <div key={j} style={{ marginBottom: 6 }}><code>{t.name}</code>{t.fault && <> <Pill icon={false} tone="warning">injected</Pill></>}
                     <div className="mut" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{t.result.slice(0, 220)}{t.result.length > 220 ? "…" : ""}</div></div>))}</td>
                 : <td className="mut">{x.expected}</td>}
-              <td>{x.answer ?? <span className="mut">{x.error}</span>}
+              <td>{x.status === "not_exercised" ? <span className="mut">—</span> : x.answer ?? <span className="mut">{x.error}</span>}
                 {x.citations.length > 0 && <div style={{ marginTop: 6 }}>{[...new Set(x.citations)].map((d) => <span key={d} className="pill accent" style={{ marginRight: 4 }}><FileText size={12} />{d}</span>)}</div>}</td>
               <td className="mut" style={{ fontSize: 13 }}>{x.status === "errored" ? <><TriangleAlert size={13} /> infrastructure error, not counted</>
                 : x.status === "not_exercised" ? "answered without touching the broken part; not counted" : x.reason}</td>
