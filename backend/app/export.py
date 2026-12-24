@@ -47,7 +47,7 @@ def build_zip(name: str, description: str, version: int, spec: AgentSpec, chunks
         put("README.md", _env.get_template("README.md.j2").render(**ctx))
         put("app.py", _env.get_template("app.py.j2").render(**ctx))
         put("Dockerfile", _env.get_template("Dockerfile.j2").render(**ctx))
-        put("requirements.txt", REQUIREMENTS)
+        put("requirements.txt", REQUIREMENTS + ("fastembed>=0.4\n" if spec.knowledge.enabled and chunks else ""))
         put(".env.example", f"{key_env}=\n# optional: client-side requests/minute cap for free tiers\nAGENTFORGE_LLM_RPM=\n")
         put(".gitignore", ".env\n.venv/\n__pycache__/\n")
         put("agent/__init__.py", _env.get_template("agent_init.py.j2").render(**ctx))

@@ -4,6 +4,7 @@ os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL", "sqlite:///./test_ag
 os.environ["GROQ_API_KEY"] = "test-key-not-real"  # makes the 'groq' provider "available"; no request is made
 os.environ.pop("GEMINI_API_KEY", None)
 os.environ.pop("EVALFORGE_URL", None)
+os.environ["AGENTFORGE_EMBEDDINGS"] = "0"  # no model download in tests; embedding tests install a fake model
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

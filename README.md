@@ -90,15 +90,18 @@ tier's daily limit and are excluded as errored).
  browser ──▶ Next.js dashboard ──(server-side, session from an httpOnly cookie)──▶ FastAPI ──▶ Postgres / SQLite
                                                                                      │
            agent spec (versioned) ──▶ runtime: LangGraph loop  agent ⇄ tools ──▶ answer + citations
-                                                    tools = search_documents (BM25) + your HTTP APIs (SSRF-guarded)
+                                                    tools = search_documents (BM25 + embeddings) + your HTTP APIs (SSRF-guarded)
            test cases ──▶ EvalForge SDK (trials, infra errors ≠ failures) ──▶ EvalForge server (CI, significance)
            export ──▶ zip: same runtime + spec + knowledge + tests + FastAPI app + Dockerfile
 ```
 - **Spec + runtime, not generated code.** Your choices are saved as an agent *spec*; one tested runtime runs any spec.
   Every edit creates an immutable **version**, so each test result points at the exact configuration that produced it.
-- **Knowledge**: text is extracted (PDF, Markdown, text, CSV, JSON, HTML), split into overlapping passages, and searched
-  with BM25 plus light stemming (*refunds*/*refund*, *shipping*/*ship*). Deterministic, so tests are reproducible, and
-  no embedding API is needed.
+- **Knowledge**: text is extracted (PDF, Markdown, text, CSV, JSON, HTML) and split into overlapping passages. Search is
+  **hybrid**: BM25 with light stemming finds exact words, names and codes; a small local embedding model
+  ([bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) via fastembed, 65 MB, CPU) finds passages that
+  mean the same thing in other words. The two rankings are merged with reciprocal rank fusion. No embedding API, no key
+  and no quota; vectors are stored when a document is uploaded (older documents are backfilled once). Without the model
+  (or with `AGENTFORGE_EMBEDDINGS=0`) search falls back to BM25 alone. See [Better search](#better-search-measured).
 - **Tools**: user-defined HTTP calls are a server-side request forgery risk, so the runtime only calls public addresses
   (no `localhost`, private ranges or cloud metadata), never follows redirects, URL-encodes arguments so they can't
   change the path or host, and caps time and response size.
@@ -145,16 +148,38 @@ Local development: `pip install -e "backend[dev]"` plus the EvalForge SDK (`pip 
 
 Other users' agents return 404, not 403, so ids can't be probed.
 
+## Better search, measured
+`python -m bench.retrieval_bench` (in `backend/`) runs a fixed benchmark: an 8-document help center for a fictional
+notes app (16 passages) and 36 labelled questions. 14 reuse the documents' wording, 18 ask the same kind of thing in
+other words (*"Is there a cheaper price for people in college?"* for a passage about student discounts), and 4 have
+no answer. A question counts as found when a returned passage contains its answer. No LLM is involved, so the result
+is exact and repeatable.
+
+| Search | Reworded: found first | Reworded: in top 4 | Reworded: MRR | Same wording: top 4 | No-answer questions: returned nothing |
+|---|---|---|---|---|---|
+| Keywords (BM25), before | 12 / 18 | 14 / 18 | 0.71 | 14 / 14 | 3 / 4 |
+| Meaning only (embeddings) | 11 / 18 | 17 / 18 | 0.76 | 14 / 14 | 4 / 4 |
+| **Hybrid (now)** | **12 / 18** | **17 / 18** | **0.80** | **14 / 14** | 3 / 4 |
+
+Hybrid finds 3 more reworded questions than keywords alone and loses nothing on exact wording. Meaning-only search
+alone is not better: it ranks the right passage first less often and misses *"Who can I phone if I'm a company
+customer?"*, which BM25 finds through *phone* and *customer*. No cut-off separates related from unrelated
+perfectly: the best unrelated match scores 0.546 (a pasta recipe) and the weakest real one 0.540. The cut-off of 0.55
+keeps unrelated questions out of meaning search and leaves that last case to BM25. It was tuned on this set, which is
+small and written for this purpose, so treat the numbers as a sanity check rather than a general result. The model's recommended query prefix made results slightly worse here and is not used.
+
 ## Tests
-`cd backend && pytest`: 42 tests with a scripted fake model (no API calls): auth and isolation between users, the SSRF
-guard against internal addresses and redirects, retrieval, the runtime loop, drafting and de-duplication, evals with
+`cd backend && pytest`: 49 tests with a scripted fake model and a fake embedding model (no API calls, no download):
+auth and isolation between users, the SSRF guard against internal addresses and redirects, hybrid retrieval (vectors
+stored, backfilled, recomputed after a model change, deleted with the document), the runtime loop, drafting and de-duplication, evals with
 trials and rate-limit errors, baseline selection, every robustness fault and its scoring, and an export run in a separate Python process. CI runs them on SQLite
 and Postgres and builds the dashboard. `docker compose up` was verified end to end on Postgres.
 
 ## Limits
 - Robustness faults are simulated inside the runtime (the API is not really taken down), and each run applies one fault
   to every call of that kind. Partial outages, slow-but-working APIs and faults combined are not covered yet.
-- Retrieval is lexical (BM25); paraphrases with no shared words can be missed. Scanned PDFs need OCR (not included).
+- The embedding model is English-only and small; first use downloads it (65 MB) unless it is baked into the image, as
+  the demo's Dockerfile does. The retrieval benchmark is small (36 questions). Scanned PDFs need OCR (not included).
 - The SSRF check resolves the host before connecting; a DNS-rebinding attack isn't fully prevented. Use an egress
   firewall for hard isolation.
 - Eval runs execute as in-process background tasks, not a job queue; a restart interrupts a running eval.
@@ -162,7 +187,7 @@ and Postgres and builds the dashboard. `docker compose up` was verified end to e
 - One user per workspace; no teams yet.
 
 ## Roadmap
-Embeddings + hybrid retrieval · more export templates (other frameworks) · a tool editor in the wizard · scheduled
+More export templates (other frameworks) · a tool editor in the wizard · scheduled
 re-tests and alerts · teams and shared agents.
 
 ## License

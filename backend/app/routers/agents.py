@@ -34,10 +34,35 @@ def validated_spec(raw: dict) -> AgentSpec:
 
 
 def agent_chunks(db: Session, agent_id: int) -> list[dict]:
-    rows = db.execute(select(models.Chunk.text, models.Chunk.idx, models.Document.filename)
+    """The agent's chunks with their vectors. Chunks without a vector for the current model (documents uploaded
+    before embeddings existed, or a changed model) are embedded now and stored, once."""
+    rows = db.execute(select(models.Chunk.id, models.Chunk.text, models.Chunk.idx, models.Document.filename,
+                             models.ChunkEmbedding.model, models.ChunkEmbedding.vector)
                       .join(models.Document, models.Document.id == models.Chunk.document_id)
-                      .where(models.Chunk.agent_id == agent_id)).all()
-    return [{"text": t, "idx": i, "document": f} for t, i, f in rows]
+                      .join(models.ChunkEmbedding, models.ChunkEmbedding.chunk_id == models.Chunk.id, isouter=True)
+                      .where(models.Chunk.agent_id == agent_id).order_by(models.Chunk.id)).all()
+    out, missing = [], []
+    for cid, t, i, f, model, vec in rows:
+        c = {"text": t, "idx": i, "document": f}
+        if vec is not None and model == knowledge.EMBED_MODEL:
+            c["vec"] = knowledge.unpack(vec)
+        else:
+            missing.append((cid, c))
+        out.append(c)
+    if missing:
+        store_embeddings(db, missing)
+    return out
+
+
+def store_embeddings(db: Session, items: list[tuple[int, dict]]) -> None:
+    """Embed (chunk_id, chunk) pairs, set chunk["vec"] and save the vectors. No-op without an embedding model."""
+    vecs = knowledge.embed_passages([c["text"] for _, c in items])
+    if vecs is None:
+        return
+    for (cid, c), v in zip(items, vecs):
+        c["vec"] = v
+        db.merge(models.ChunkEmbedding(chunk_id=cid, model=knowledge.EMBED_MODEL, vector=knowledge.pack(v)))
+    db.commit()
 
 
 # ------------------------------------------------------------------ schemas
@@ -170,6 +195,7 @@ async def upload_document(agent_id: int, file: UploadFile = File(...), user: mod
     d.chunks = [models.Chunk(agent_id=a.id, idx=i, text=p) for i, p in enumerate(parts)]
     db.add(d)
     db.commit()
+    store_embeddings(db, [(c.id, {"text": c.text}) for c in d.chunks])
     return {"id": d.id, "filename": d.filename, "n_chars": d.n_chars, "n_chunks": len(parts)}
 
 

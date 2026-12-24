@@ -5,6 +5,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from .knowledge import attach_vectors
 from .runtime import AgentRuntime
 from .spec import AgentSpec
 
@@ -15,5 +16,6 @@ load_dotenv()
 def load_agent(llm=None) -> AgentRuntime:
     spec = AgentSpec.model_validate(json.loads((HERE / "spec.json").read_text()))
     kb = HERE / "knowledge.json"
-    chunks = json.loads(kb.read_text()) if kb.exists() else []
+    # documents are embedded once at startup for meaning-based search (keyword search only if fastembed is missing)
+    chunks = attach_vectors(json.loads(kb.read_text())) if kb.exists() else []
     return AgentRuntime(spec, chunks, llm=llm)

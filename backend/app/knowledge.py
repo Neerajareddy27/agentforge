@@ -1,9 +1,14 @@
-"""Documents -> text -> chunks -> BM25 search. Lexical retrieval needs no embedding API, is deterministic
-(so tests and evals are reproducible) and works offline; embeddings can be layered on later."""
+"""Documents -> text -> chunks -> hybrid search: BM25 (exact words, names, codes) fused with embedding similarity
+(meaning, so paraphrases match). Embeddings come from a small local model (fastembed, CPU, no API key, no quota);
+without it, or with AGENTFORGE_EMBEDDINGS=0, search falls back to BM25 alone."""
 
 import io
+import logging
 import math
+import os
 import re
+import threading
+from array import array
 from collections import Counter
 
 MAX_BYTES = 10 * 1024 * 1024
@@ -111,8 +116,98 @@ def bm25(query: str, docs: list[str], k1: float = 1.5, b: float = 0.75) -> list[
     return scores
 
 
-def search(query: str, chunks: list[dict], top_k: int = 4) -> list[dict]:
-    """chunks: [{"text", "document", "idx"}]. Returns the top_k with score > 0, best first."""
+# ------------------------------------------------------------------ embeddings
+EMBED_MODEL = os.getenv("AGENTFORGE_EMBED_MODEL", "BAAI/bge-small-en-v1.5")
+MIN_SIM = float(os.getenv("AGENTFORGE_MIN_SIM", "0.55"))  # below this a passage is unrelated (tuned on bench/)
+# fastembed's own default is a temp folder, which is wiped on reboot (and the model re-downloaded)
+MODEL_CACHE = os.getenv("AGENTFORGE_MODEL_CACHE") or os.path.join(os.path.expanduser("~"), ".cache", "fastembed")
+RRF_K = 60  # reciprocal rank fusion constant (the usual default)
+log = logging.getLogger("agentforge.knowledge")
+_model_lock = threading.Lock()
+_model: list = []  # [model] once loaded, [None] if unavailable
+
+
+def _embedder():
+    if os.getenv("AGENTFORGE_EMBEDDINGS", "1") == "0":
+        return None
+    with _model_lock:
+        if not _model:
+            try:
+                from fastembed import TextEmbedding
+
+                _model.append(TextEmbedding(EMBED_MODEL, cache_dir=MODEL_CACHE))
+            except Exception as e:  # not installed, offline on first use, ...: keyword search still works
+                log.warning("embeddings unavailable, using keyword search only: %s: %s", type(e).__name__, e)
+                _model.append(None)
+        return _model[0]
+
+
+def _unit(v) -> list[float]:
+    v = [float(x) for x in v]
+    n = math.sqrt(sum(x * x for x in v)) or 1.0
+    return [x / n for x in v]
+
+
+def embed_passages(texts: list[str]) -> list[list[float]] | None:
+    """Unit vectors for document chunks, or None when embeddings are unavailable."""
+    m = _embedder()
+    if m is None or not texts:
+        return None
+    with _model_lock:
+        return [_unit(v) for v in m.passage_embed(texts)]
+
+
+def embed_query(text: str) -> list[float] | None:
+    m = _embedder()
+    if m is None:
+        return None
+    with _model_lock:
+        return _unit(next(iter(m.query_embed([text]))))
+
+
+def pack(vec: list[float]) -> bytes:
+    return array("f", vec).tobytes()
+
+
+def unpack(data: bytes) -> list[float]:
+    a = array("f")
+    a.frombytes(data)
+    return a.tolist()
+
+
+def attach_vectors(chunks: list[dict]) -> list[dict]:
+    """Add a "vec" to chunks that lack one (exported agents embed their knowledge once at startup)."""
+    todo = [c for c in chunks if c.get("vec") is None]
+    vecs = embed_passages([c["text"] for c in todo]) if todo else None
+    for c, v in zip(todo, vecs or []):
+        c["vec"] = v
+    return chunks
+
+
+def search(query: str, chunks: list[dict], top_k: int = 4, qvec: list[float] | None = None) -> list[dict]:
+    """chunks: [{"text", "document", "idx", optional "vec"}]. Returns up to top_k relevant chunks, best first.
+
+    Keyword ranking (BM25 score > 0) and meaning ranking (cosine >= MIN_SIM) are merged with reciprocal rank fusion,
+    so a chunk found by both ranks highest and a chunk found by either one can still be returned. Without vectors
+    this is plain BM25."""
     scores = bm25(query, [c["text"] for c in chunks])
-    ranked = sorted(zip(scores, range(len(chunks))), key=lambda x: (-x[0], x[1]))
-    return [{**chunks[i], "score": round(s, 3)} for s, i in ranked[:top_k] if s > 0]
+    lex = [i for s, i in sorted(zip(scores, range(len(chunks))), key=lambda x: (-x[0], x[1])) if s > 0]
+    sims: dict[int, float] = {}
+    if any(c.get("vec") is not None for c in chunks):
+        qvec = qvec if qvec is not None else embed_query(query)
+        if qvec is not None:
+            sims = {i: sum(a * b for a, b in zip(qvec, c["vec"])) for i, c in enumerate(chunks) if c.get("vec") is not None}
+    if not sims:
+        return [{**_public(chunks[i]), "score": round(scores[i], 3)} for i in lex[:top_k]]
+    sem = [i for i in sorted(sims, key=lambda i: (-sims[i], i)) if sims[i] >= MIN_SIM]
+    fused: dict[int, float] = {}
+    for ranking in (lex, sem):
+        for rank, i in enumerate(ranking):
+            fused[i] = fused.get(i, 0.0) + 1.0 / (RRF_K + rank + 1)
+    best = sorted(fused, key=lambda i: (-fused[i], i))[:top_k]
+    return [{**_public(chunks[i]), "score": round(fused[i] * 100, 3), "bm25": round(scores[i], 3),
+             "similarity": round(sims.get(i, 0.0), 3)} for i in best]
+
+
+def _public(c: dict) -> dict:
+    return {k: v for k, v in c.items() if k != "vec"}

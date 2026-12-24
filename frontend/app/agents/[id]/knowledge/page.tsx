@@ -4,7 +4,8 @@ import { api, send, type Agent, type Doc } from "@/lib/api";
 import { Empty, Pill } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
-type Hit = { text: string; document: string; idx: number; score: number };
+// bm25/similarity are present when meaning-based search is on (hybrid); otherwise score is the BM25 score
+type Hit = { text: string; document: string; idx: number; score: number; bm25?: number; similarity?: number };
 
 async function upload(formData: FormData) {
   "use server";
@@ -61,13 +62,14 @@ export default async function Knowledge({ params, searchParams }: {
       <h2><Search size={16} />What would the agent find?</h2>
       <div className="card">
         <form className="inline" method="get">
-          <label style={{ flex: 1 }}>Search the knowledge base the way the agent does<input name="q" defaultValue={q} placeholder="refund window" style={{ width: "100%" }} /></label>
+          <label style={{ flex: 1 }}>Search the knowledge base the way the agent does (by words and by meaning)<input name="q" defaultValue={q} placeholder="refund window" style={{ width: "100%" }} /></label>
           <button type="submit" className="ghost"><Search size={15} />Search</button>
         </form>
         {hits && (hits.length === 0 ? <p className="mut">No passage matches. The agent would say it doesn&apos;t know.</p> : (
           <ol style={{ paddingLeft: 18, marginBottom: 0 }}>{hits.map((h) => (
             <li key={`${h.document}-${h.idx}`} style={{ marginTop: 10 }}>
-              <Pill tone="accent" icon={false}>{h.document} #{h.idx}</Pill> <span className="mut" style={{ fontSize: 12 }}>score {h.score}</span>
+              <Pill tone="accent" icon={false}>{h.document} #{h.idx}</Pill> <span className="mut" style={{ fontSize: 12 }}>{h.similarity === undefined ? `keyword score ${h.score}`
+                : [h.bm25 ? "shares words" : "no shared words", `meaning ${Math.round(h.similarity * 100)}%`].join(" · ")}</span>
               <div className="box" style={{ marginTop: 6 }}>{h.text.length > 500 ? h.text.slice(0, 500) + "…" : h.text}</div></li>
           ))}</ol>
         ))}

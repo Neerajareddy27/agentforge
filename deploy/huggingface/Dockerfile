@@ -16,6 +16,9 @@ WORKDIR /home/user/app
 COPY backend/pyproject.toml backend/pyproject.toml
 COPY backend/app backend/app
 RUN pip install --no-cache-dir ./backend
+# bake the small embedding model into the image so search never downloads at runtime
+ENV AGENTFORGE_MODEL_CACHE=/opt/models
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding('BAAI/bge-small-en-v1.5', cache_dir='/opt/models')" && chown -R user:user /opt/models
 COPY --from=web /web/.next/standalone web/
 COPY --from=web /web/.next/static web/.next/static
 COPY demo/demo.db data/agentforge.db

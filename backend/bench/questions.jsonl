@@ -1,0 +1,36 @@
+{"q": "What is the refund policy for annual plans?", "anchor": "refunded in full within 14 days", "kind": "keyword"}
+{"q": "Which payment methods do you accept?", "anchor": "accepts Visa, Mastercard", "kind": "keyword"}
+{"q": "How much does the Plus plan cost?", "anchor": "Plus costs $6 per month", "kind": "keyword"}
+{"q": "Does the Business plan include single sign-on?", "anchor": "single sign-on (SAML)", "kind": "keyword"}
+{"q": "How long is a password reset link valid?", "anchor": "reset link that expires after 30 minutes", "kind": "keyword"}
+{"q": "Can I use a hardware security key for two-step verification?", "anchor": "hardware security key", "kind": "keyword"}
+{"q": "What happens with sync conflicts?", "anchor": "Conflicting copy", "kind": "keyword"}
+{"q": "How do I publish a notebook as a public link?", "anchor": "published as a read-only web page", "kind": "keyword"}
+{"q": "Can I import Evernote ENEX files?", "anchor": "Evernote ENEX", "kind": "keyword"}
+{"q": "Which iOS version does the app need?", "anchor": "iOS 16 or later", "kind": "keyword"}
+{"q": "How long do deleted notes stay in the Trash?", "anchor": "stay there for 30 days", "kind": "keyword"}
+{"q": "What are the support chat hours?", "anchor": "Monday to Friday, 8:00 to 18:00 CET", "kind": "keyword"}
+{"q": "What is the keyboard shortcut to comment?", "anchor": "Ctrl+Alt+M", "kind": "keyword"}
+{"q": "Is there a VAT reverse charge for EU businesses?", "anchor": "reverse charge", "kind": "keyword"}
+{"q": "How long until my money comes back after I cancel?", "anchor": "usually appear within 5 to 10 business days", "kind": "paraphrase"}
+{"q": "My card got declined, will I lose everything?", "anchor": "nothing is deleted", "kind": "paraphrase"}
+{"q": "Is there a cheaper price for people in college?", "anchor": "Students with a valid school email", "kind": "paraphrase"}
+{"q": "Can charities get a discount?", "anchor": "Registered nonprofits", "kind": "paraphrase"}
+{"q": "I misplaced my phone with the authenticator app, how do I get back in?", "anchor": "recovery takes 72 hours", "kind": "paraphrase"}
+{"q": "Can your employees read what I write?", "anchor": "Lumen staff cannot read the content", "kind": "paraphrase"}
+{"q": "Can I write notes on the plane without internet?", "anchor": "Edits made without a connection", "kind": "paraphrase"}
+{"q": "What does the red warning symbol next to the cloud mean?", "anchor": "red exclamation mark", "kind": "paraphrase"}
+{"q": "Can a coworker and I type in the same document simultaneously?", "anchor": "Several people can edit the same note at once", "kind": "paraphrase"}
+{"q": "How do I get a copy of everything I've written?", "anchor": "creates a ZIP of all your notebooks", "kind": "paraphrase"}
+{"q": "Do you train artificial intelligence on my content?", "anchor": "do not use your notes to train AI models", "kind": "paraphrase"}
+{"q": "Which countries host my information?", "anchor": "Frankfurt (EU) and Oregon (US)", "kind": "paraphrase"}
+{"q": "Will the app drain my phone's battery?", "anchor": "Background sync runs at most every 15 minutes", "kind": "paraphrase"}
+{"q": "Can I require my fingerprint to open the app?", "anchor": "Touch ID", "kind": "paraphrase"}
+{"q": "The editor is laggy and sluggish, what can I do?", "anchor": "over 5,000 lines", "kind": "paraphrase"}
+{"q": "I can't find something I wrote yesterday", "anchor": "First check the Trash", "kind": "paraphrase"}
+{"q": "Who can I phone if I'm a company customer?", "anchor": "book a phone call", "kind": "paraphrase"}
+{"q": "If I switch to a smaller subscription, what happens to my extra notebooks?", "anchor": "extra notebooks become read-only", "kind": "paraphrase"}
+{"q": "What is the capital of Australia?", "anchor": null, "kind": "off_topic"}
+{"q": "Recommend a good pasta recipe", "anchor": null, "kind": "off_topic"}
+{"q": "Who won the football world cup in 2018?", "anchor": null, "kind": "off_topic"}
+{"q": "How do I change my car's oil?", "anchor": null, "kind": "off_topic"}
