@@ -115,6 +115,14 @@ tier's daily limit and are excluded as errored).
   three interruptions it is marked failed instead of looping. Checked by killing the server with `SIGKILL` mid-run: after
   the restart the run finished with every case scored. The API process runs one worker; set `AGENTFORGE_WORKER=0` and
   run `python -m app.worker` to run workers separately.
+- **Scheduled re-tests catch drift.** An agent nobody edited can still get worse: the provider updates the model behind
+  the same name, an API changes its responses, a document is replaced. A schedule re-tests the latest version every 6
+  or 12 hours, daily or weekly (robustness faults optional), and raises an alert when a re-test scores lower than the
+  last run graded the same way by a set number of points, ends below a minimum, can't run, or mostly can't be scored.
+  With few cases a drop can be chance, so each alert states how likely that is (a one-sided two-proportion test).
+  Alerts show in the dashboard and go to an optional webhook (JSON with a `text` field), sent through the same address
+  guard as tools. Checked end to end with a local webhook: a model change that broke 3 of 8 answers raised "fell from
+  100% to 63% (p = 0.03)… below your minimum of 80%" and the webhook received it with a link to the run.
 - **Comparisons are like-for-like**: a version is compared with the closest earlier version graded the same way
   (same scorer, same grounding); otherwise the verdict measures the judge, not the agent.
 - **Export as code** renders a runnable LangGraph + FastAPI project from templates, with the platform's own runtime
@@ -139,6 +147,7 @@ Local development: `pip install -e "backend[dev]"` plus the EvalForge SDK (`pip 
 | `DATABASE_URL` | Postgres (`postgresql://…`) or SQLite (default) |
 | `AGENTFORGE_ALLOW_PRIVATE_TOOLS=1` | Development only: let tools reach internal addresses |
 | `AGENTFORGE_WORKER=0` | Don't run test runs in the API process (run `python -m app.worker` instead) |
+| `AGENTFORGE_PUBLIC_URL` | Dashboard address, so webhook alerts link to the run |
 | `AGENTFORGE_API_URL` (dashboard) | Where the dashboard's server reaches the API |
 
 ## API
@@ -153,6 +162,8 @@ Local development: `pip install -e "backend[dev]"` plus the EvalForge SDK (`pip 
 | `POST/GET/PATCH/DELETE /api/agents/{id}/cases` · `cases/upload` · `cases/generate` | Test cases |
 | `POST/GET /api/agents/{id}/evals[/{run}]` | Test runs (background); `"fault": "<key>"` makes one a robustness run |
 | `GET/POST /api/agents/{id}/robustness` | Faults that apply to the latest version, with results · run them all |
+| `GET/PUT /api/agents/{id}/schedule` · `POST …/schedule/test-alert` | Scheduled re-tests and alert rules · send a test alert to the webhook |
+| `GET /api/agents/{id}/alerts` · `POST …/alerts/seen` | Alerts from scheduled re-tests · mark them read |
 | `GET /api/agents/{id}/export?version=` | Download the project as a zip |
 | `POST /api/tools/test` | Try a tool definition once before saving it (same SSRF guard, timeout and size cap as the agent) |
 
@@ -179,11 +190,12 @@ keeps unrelated questions out of meaning search and leaves that last case to BM2
 small and written for this purpose, so treat the numbers as a sanity check rather than a general result. The model's recommended query prefix made results slightly worse here and is not used.
 
 ## Tests
-`cd backend && pytest`: 58 tests with a scripted fake model and a fake embedding model (no API calls, no download):
+`cd backend && pytest`: 64 tests with a scripted fake model and a fake embedding model (no API calls, no download):
 auth and isolation between users, the SSRF guard against internal addresses and redirects, hybrid retrieval (vectors
 stored, backfilled, recomputed after a model change, deleted with the document), the runtime loop, drafting and de-duplication, evals with
 trials and rate-limit errors, the job queue (a run whose worker died is picked up again, only one of several workers
-claims a run, endless interruptions give up), baseline selection, every robustness fault and its scoring, and an export run in a separate Python process. CI runs them on SQLite
+claims a run, endless interruptions give up), scheduled re-tests (fire once when due, skip a busy agent, alert on drops,
+floors, failures and skipped runs, but not on manual runs or small drops; webhook guard), baseline selection, every robustness fault and its scoring, and an export run in a separate Python process. CI runs them on SQLite
 and Postgres and builds the dashboard. `docker compose up` was verified end to end on Postgres.
 
 ## Limits
@@ -195,12 +207,13 @@ and Postgres and builds the dashboard. `docker compose up` was verified end to e
   firewall for hard isolation.
 - An interrupted test run starts again from the first case (finished cases are not kept), and it waits for the lease
   (60 s) to run out before it is picked up. Runs execute one at a time per worker.
+- Alerts go to the dashboard and a webhook only (no email). A schedule checks at most every 6 hours, and re-tests use the
+  same model quota as everything else, so a free tier can turn a re-test into "could not be scored".
 - The judge is an LLM; calibrate it against human labels (EvalForge's review queues) before trusting it blindly.
 - One user per workspace; no teams yet.
 
 ## Roadmap
-More export templates (other frameworks) · scheduled
-re-tests and alerts · teams and shared agents.
+More export templates (other frameworks) · email alerts · teams and shared agents.
 
 ## License
 MIT, see [LICENSE](LICENSE).

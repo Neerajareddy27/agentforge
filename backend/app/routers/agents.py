@@ -97,6 +97,7 @@ class AgentOut(BaseModel):
     n_documents: int
     n_test_cases: int
     last_eval: dict | None = None
+    unseen_alerts: int = 0
 
 
 def agent_out(db: Session, a: models.Agent) -> AgentOut:
@@ -111,6 +112,7 @@ def agent_out(db: Session, a: models.Agent) -> AgentOut:
         n_versions=len(a.versions),
         n_documents=db.scalar(select(func.count()).where(models.Document.agent_id == a.id)) or 0,
         n_test_cases=db.scalar(select(func.count()).where(models.TestCase.agent_id == a.id)) or 0,
+        unseen_alerts=db.scalar(select(func.count()).where(models.Alert.agent_id == a.id, models.Alert.seen.is_(False))) or 0,
         last_eval=None if not last else {"id": last.id, "status": last.status, "pass_rate": last.pass_rate,
                                          "version": next((x.number for x in a.versions if x.id == last.version_id), None),
                                          "ci": last.summary.get("pass_rate_ci")},
@@ -151,6 +153,8 @@ def delete_agent(agent_id: int, user: models.User = Depends(auth.current_user), 
     a = owned_agent(db, agent_id, user)
     run_ids = select(models.EvalRun.id).where(models.EvalRun.agent_id == a.id)
     db.execute(models.EvalJob.__table__.delete().where(models.EvalJob.run_id.in_(run_ids)))
+    for model in (models.AgentSchedule, models.Alert):
+        db.execute(model.__table__.delete().where(model.agent_id == a.id))
     for model in (models.Chunk, models.TestCase, models.EvalRun):
         for row in db.scalars(select(model).where(model.agent_id == a.id)):
             db.delete(row)

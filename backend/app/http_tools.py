@@ -96,3 +96,17 @@ def call(tool: HttpTool, args: dict, client: httpx.Client | None = None, resolve
         return f"error: {e}"
     except httpx.HTTPError as e:
         return f"error: {type(e).__name__}: {e}"
+
+
+def post_json(url: str, payload: dict, client: httpx.Client | None = None, resolver=socket.getaddrinfo) -> str:
+    """Send a webhook with the same guard as tools (public addresses only, no redirects, timeout). Returns 'sent'
+    or why not; never raises."""
+    try:
+        check_public(url, resolver)
+        c = client or httpx.Client(timeout=TIMEOUT_S, follow_redirects=False)
+        r = c.post(url, json=payload, headers={"User-Agent": "AgentForge-alerts/0.1"})
+        return "sent" if 200 <= r.status_code < 300 else f"failed: HTTP {r.status_code}"
+    except ToolBlocked as e:
+        return f"blocked: {e}"
+    except httpx.HTTPError as e:
+        return f"failed: {type(e).__name__}: {e}"[:300]

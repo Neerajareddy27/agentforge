@@ -265,3 +265,13 @@ body[data-readonly] [data-write] { display: none !important; }
 .toolcard .issues { margin: 0; padding-left: 18px; font-size: 13px; }
 .testbox { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
 @media (max-width: 720px) { .paramrow { grid-template-columns: 1fr 1fr; } }
+
+/* scheduled re-tests and alerts */
+.schedform { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-end; }
+.schedform label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.schedform label.check { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 8px; }
+.schedform .unit { display: inline-flex; align-items: center; gap: 6px; }
+.schedform .unit input { width: 72px; }
+.alerts { display: flex; flex-direction: column; gap: 10px; }
+.alertrow { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+.alertrow.seen { opacity: .65; }

@@ -29,7 +29,7 @@ export async function api<T>(path: string): Promise<T> {
   return data as T;
 }
 
-export async function send<T>(method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown | FormData):
+export async function send<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown | FormData):
   Promise<{ ok: boolean; status: number; data: T | null; error: string }> {
   const t = await token();
   const isForm = body instanceof FormData;
@@ -51,7 +51,13 @@ export type Spec = { instructions: string; model: { provider: string; model: str
 export type Version = { id: number; number: number; spec: Spec; note: string; created_at: string };
 export type Agent = { id: number; name: string; description: string; created_at: string; kind: string; model: string;
   latest_version: Version; n_versions: number; n_documents: number; n_test_cases: number;
-  last_eval: { id: number; status: string; pass_rate: number | null; version: number | null; ci: [number, number] | null } | null };
+  last_eval: { id: number; status: string; pass_rate: number | null; version: number | null; ci: [number, number] | null } | null;
+  unseen_alerts: number };
+export type Schedule = { enabled: boolean; every_hours: number; scorer: string; robustness: boolean; max_drop: number;
+  min_pass_rate: number | null; webhook_url: string | null; next_run_at: string | null; last_run_at: string | null;
+  every_hours_choices: number[] };
+export type Alert = { id: number; run_id: number | null; kind: string; message: string; seen: boolean;
+  delivery: string | null; created_at: string; details: Record<string, unknown> };
 export type Providers = Record<string, { label: string; models: string[] }>;
 export type Doc = { id: number; filename: string; n_chars: number; n_chunks: number; created_at: string };
 export type TestCase = { id: number; input: string; expected: string; source: string; approved: boolean;
@@ -62,7 +68,7 @@ export type EvalResult = { case_id: number; trial: number; input: string; expect
 export type EvalRun = { id: number; version: number; status: string; trials: number; n_cases: number;
   pass_rate: number | null; error: string | null; evalforge_experiment_id: number | null; created_at: string;
   finished_at: string | null; results: EvalResult[] | null;
-  summary: { n_scored_cases?: number; restarts?: number; errored_runs?: number; not_exercised_runs?: number; fault?: string | null;
+  summary: { n_scored_cases?: number; restarts?: number; trigger?: string; errored_runs?: number; not_exercised_runs?: number; fault?: string | null;
     flaky_cases?: string[]; pass_rate_ci?: [number, number] | null;
     comparison?: { vs_run: number; vs_version: number | null; verdict: string; p_value: number; mean_diff: number;
       improvements: number; regressions: number } | null } };

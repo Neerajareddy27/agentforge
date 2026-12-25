@@ -19,7 +19,8 @@ import uuid
 
 from sqlalchemy import select, update
 
-from . import evals, models
+from . import evals, faults, models
+from .spec import AgentSpec
 from .db import SessionLocal
 
 log = logging.getLogger("agentforge.jobs")
@@ -35,9 +36,36 @@ _stop = threading.Event()
 _thread: threading.Thread | None = None
 
 
-def enqueue(db, run: models.EvalRun, scorer: str, fault: str | None) -> None:
-    """Add the job for a run that was just added to the session (commit is the caller's)."""
-    db.add(models.EvalJob(run_id=run.id, scorer=scorer, fault=fault))
+class QueueError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+def queue_run(db, a: models.Agent, version: int | None = None, trials: int = 1, scorer: str = "judge",
+              fault: str | None = None, trigger: str = "manual") -> models.EvalRun:
+    """Check a run can happen, then save it and its queue entry in one commit (never a run without a job).
+    Raises QueueError(status, why) when it can't. The caller wakes the worker (kick)."""
+    v = next((x for x in a.versions if x.number == version), None) if version else a.versions[-1]
+    if v is None:
+        raise QueueError(404, "version not found")
+    approved = select(models.TestCase.id).where(models.TestCase.agent_id == a.id, models.TestCase.approved.is_(True))
+    n = len(db.scalars(approved).all())
+    if n == 0:
+        raise QueueError(422, "no approved test cases: add or approve some first")
+    if fault is not None:
+        ok = faults.applicable(AgentSpec.model_validate(v.spec))
+        if fault not in ok:
+            raise QueueError(422, f"fault '{fault}' does not apply to this agent version; applicable: {ok or 'none'}")
+    elif scorer == "contains" and db.scalar(approved.where(models.TestCase.expected == "")):
+        raise QueueError(422, "the 'contains' scorer needs an expected answer on every approved case")
+    r = models.EvalRun(agent_id=a.id, version_id=v.id, trials=trials, n_cases=n,
+                       summary={"fault": fault, "trigger": trigger} if fault else {"trigger": trigger})
+    db.add(r)
+    db.flush()
+    db.add(models.EvalJob(run_id=r.id, scorer=scorer, fault=fault))
+    db.commit()
+    return r
 
 
 def kick() -> None:
@@ -57,6 +85,10 @@ def _give_up(db, job: models.EvalJob) -> None:
         run.finished_at = models.now()
     db.delete(job)
     db.commit()
+    if run is not None and (run.summary or {}).get("trigger") == "schedule":
+        from . import schedules
+
+        schedules.check_run(db, run)
 
 
 def claim_next(session_factory=SessionLocal, now: float | None = None, worker: str = WORKER_ID) -> models.EvalJob | None:
@@ -116,6 +148,10 @@ def execute(job: models.EvalJob, session_factory=SessionLocal, worker: str = WOR
         db.execute(models.EvalJob.__table__.delete().where(models.EvalJob.run_id == job.run_id,
                                                            models.EvalJob.worker == worker))
         db.commit()
+        if run is not None and (run.summary or {}).get("trigger") == "schedule":
+            from . import schedules
+
+            schedules.check_run(db, run)
 
 
 def drain(session_factory=SessionLocal) -> int:
@@ -151,8 +187,11 @@ def run_forever(session_factory=SessionLocal) -> None:
     adopted = adopt_orphans(session_factory)
     if adopted:
         log.info("adopted %d eval runs that had no queue entry", adopted)
+    from . import schedules
+
     while not _stop.is_set():
         try:
+            schedules.tick(session_factory)
             drain(session_factory)
         except Exception:  # keep the worker alive; the job's lease runs out and it is retried
             log.exception("eval worker error")

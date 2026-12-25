@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CircleCheck, CircleX, FlaskConical, Play, Plus, ShieldCheck, Sparkles, Upload } from "lucide-react";
-import { api, ci, pct, send, FAULT_LABELS, type Agent, type EvalRun, type Robustness, type TestCase } from "@/lib/api";
+import { Bell, CalendarClock, CircleCheck, CircleX, FlaskConical, Play, Plus, Send, ShieldCheck, Sparkles, Upload } from "lucide-react";
+import { api, ci, pct, send, FAULT_LABELS, type Agent, type Alert, type EvalRun, type Robustness, type Schedule, type TestCase } from "@/lib/api";
 import { Empty, Pill } from "@/components/ui";
 import AutoRefresh from "@/components/autorefresh";
 
@@ -64,6 +64,34 @@ async function runRobustness(fd: FormData) {
   back(id, msg(r, `Queued ${r.data?.queued.length ?? 0} robustness runs. They run one after another; this page refreshes by itself.`));
 }
 
+async function saveSchedule(fd: FormData) {
+  "use server";
+  const id = String(fd.get("agent_id"));
+  const floor = String(fd.get("min_pass_rate") ?? "").trim();
+  const r = await send<Schedule>("PUT", `/api/agents/${id}/schedule`, {
+    enabled: fd.get("enabled") === "on", every_hours: Number(fd.get("every_hours") ?? 24), scorer: String(fd.get("scorer") ?? "judge"),
+    robustness: fd.get("robustness") === "on", max_drop: Number(fd.get("max_drop") ?? 10),
+    min_pass_rate: floor ? Number(floor) / 100 : null, webhook_url: String(fd.get("webhook_url") ?? "").trim() || null });
+  back(id, msg(r, r.data?.enabled ? "Schedule saved." : "Scheduled re-tests are off."));
+}
+async function testAlert(fd: FormData) {
+  "use server";
+  const id = String(fd.get("agent_id"));
+  const r = await send<{ delivery: string }>("POST", `/api/agents/${id}/schedule/test-alert`);
+  if (r.ok && r.data?.delivery !== "sent") back(id, `err=${encodeURIComponent(`Test alert not delivered: ${r.data?.delivery}`)}`);
+  back(id, msg(r, "Test alert sent to your webhook."));
+}
+async function alertsSeen(fd: FormData) {
+  "use server";
+  const id = String(fd.get("agent_id"));
+  await send("POST", `/api/agents/${id}/alerts/seen`);
+  back(id, "");
+}
+
+const EVERY: Record<number, string> = { 6: "every 6 hours", 12: "every 12 hours", 24: "every day", 168: "every week" };
+const ALERT_LABEL: Record<string, string> = { drop: "score drop", below_floor: "below minimum", failed: "could not run",
+  unscored: "not scored", skipped: "skipped", test: "test" };
+
 function RunStatus({ r }: { r: EvalRun }) {
   if (r.status === "done") return <Pill tone="good">done</Pill>;
   if (r.status === "failed") return <Pill tone="critical">failed</Pill>;
@@ -73,8 +101,10 @@ function RunStatus({ r }: { r: EvalRun }) {
 export default async function Tests({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string }> }) {
   const { id } = await params;
   const { ok, err } = await searchParams;
-  const [a, cases, runs, rob] = await Promise.all([api<Agent>(`/api/agents/${id}`), api<TestCase[]>(`/api/agents/${id}/cases`),
-    api<EvalRun[]>(`/api/agents/${id}/evals`), api<Robustness>(`/api/agents/${id}/robustness`)]);
+  const [a, cases, runs, rob, sch, alerts] = await Promise.all([api<Agent>(`/api/agents/${id}`), api<TestCase[]>(`/api/agents/${id}/cases`),
+    api<EvalRun[]>(`/api/agents/${id}/evals`), api<Robustness>(`/api/agents/${id}/robustness`),
+    api<Schedule>(`/api/agents/${id}/schedule`), api<Alert[]>(`/api/agents/${id}/alerts`)]);
+  const unseen = alerts.filter((x) => !x.seen).length;
   const drafts = cases.filter((c) => !c.approved);
   const approved = cases.length - drafts.length;
   const running = runs.some((r) => r.status === "queued" || r.status === "running");
@@ -96,6 +126,55 @@ export default async function Tests({ params, searchParams }: { params: Promise<
             <button type="submit" disabled={approved === 0}><Play size={15} />Run tests</button>
           </form>
         </div>
+      </div>
+
+      {alerts.length > 0 && (<>
+        <h2 id="alerts"><Bell size={16} />Alerts{unseen > 0 && <> <Pill tone="critical" icon={false}>{unseen} new</Pill></>}</h2>
+        <div className="card alerts" style={{ marginBottom: 18 }}>
+          {alerts.slice(0, 8).map((x) => (
+            <div key={x.id} className={`alertrow${x.seen ? " seen" : ""}`}>
+              <Pill icon={false} tone={x.kind === "test" ? "neutral" : x.kind === "drop" || x.kind === "below_floor" || x.kind === "failed" ? "critical" : "warning"}>{ALERT_LABEL[x.kind] ?? x.kind}</Pill>
+              <div style={{ flex: 1 }}>{x.message}
+                <div className="mut" style={{ fontSize: 12 }}>{new Date(x.created_at).toLocaleString()}
+                  {x.run_id && <> · <Link href={`/agents/${id}/evals/${x.run_id}`}>run #{x.run_id}</Link></>}
+                  {x.delivery && <> · webhook: {x.delivery}</>}</div></div>
+            </div>))}
+          {unseen > 0 && (
+            <form data-write action={alertsSeen} style={{ marginTop: 10 }}><input type="hidden" name="agent_id" value={id} />
+              <button className="ghost" type="submit"><CircleCheck size={15} />Mark all as read</button></form>)}
+        </div>
+      </>)}
+
+      <h2><CalendarClock size={16} />Scheduled re-tests</h2>
+      <div className="card" style={{ marginBottom: 18 }}>
+        <p className="mut" style={{ fontSize: 13, margin: "0 0 10px", maxWidth: 720 }}>
+          An agent can get worse without anyone editing it: the provider updates the model, an API changes its answers, a
+          document is replaced. Re-test the latest version on a timer and get an alert when the score drops.
+          {sch.enabled && sch.next_run_at && <> <strong>Next re-test: {new Date(sch.next_run_at).toLocaleString()}</strong>
+            {sch.last_run_at && <> (last {new Date(sch.last_run_at).toLocaleString()})</>}.</>}
+        </p>
+        <form data-write action={saveSchedule} className="schedform">
+          <input type="hidden" name="agent_id" value={id} />
+          <label className="check"><input type="checkbox" name="enabled" defaultChecked={sch.enabled} /> Re-test automatically</label>
+          <label>How often<select name="every_hours" defaultValue={String(sch.every_hours)}>
+            {sch.every_hours_choices.map((h) => <option key={h} value={h}>{EVERY[h] ?? `every ${h} hours`}</option>)}</select></label>
+          <label>Scorer<select name="scorer" defaultValue={sch.scorer}><option value="judge">LLM judge (meaning)</option><option value="contains">contains expected text</option></select></label>
+          <label className="check"><input type="checkbox" name="robustness" defaultChecked={sch.robustness} disabled={rob.faults.length === 0} /> Robustness faults too</label>
+          <label>Alert if the score drops by<span className="unit"><input name="max_drop" type="number" min="1" max="100" defaultValue={sch.max_drop} /> points</span></label>
+          <label>…or ends below<span className="unit"><input name="min_pass_rate" type="number" min="0" max="100" placeholder="off"
+            defaultValue={sch.min_pass_rate != null ? Math.round(sch.min_pass_rate * 100) : ""} /> %</span></label>
+          <label style={{ flex: "1 1 320px" }}><span>Webhook <span className="mut">(optional)</span></span>
+            <input name="webhook_url" type="url" placeholder="https://hooks.slack.com/services/…" defaultValue={sch.webhook_url ?? ""} style={{ width: "100%" }} />
+            <span className="mut" style={{ fontSize: 12 }}>Alerts are POSTed as JSON with a <code>text</code> field, the shape Slack-style incoming webhooks read.</span></label>
+          <div className="inline" style={{ alignSelf: "flex-end" }}>
+            <button type="submit"><CalendarClock size={15} />Save schedule</button>
+          </div>
+        </form>
+        {sch.webhook_url && (
+          <form data-write action={testAlert} style={{ marginTop: 8 }}><input type="hidden" name="agent_id" value={id} />
+            <button className="ghost" type="submit"><Send size={15} />Send a test alert</button></form>)}
+        <p className="mut" style={{ fontSize: 12, margin: "10px 0 0" }}>Scores are compared with the last run graded the same way.
+          With few test cases a small drop can be chance: alerts show how likely that is (p-value).</p>
       </div>
 
       <h2><ShieldCheck size={16} />Robustness</h2>
@@ -144,7 +223,8 @@ export default async function Tests({ params, searchParams }: { params: Promise<
             const c = r.summary?.comparison;
             return (
               <tr key={r.id}><td><Link href={`/agents/${id}/evals/${r.id}`}>#{r.id}</Link></td><td>v{r.version}</td>
-                <td>{r.summary?.fault ? <Pill icon={false} tone="warning">{FAULT_LABELS[r.summary.fault] ?? r.summary.fault}</Pill> : <span className="mut">standard</span>}</td>
+                <td>{r.summary?.fault ? <Pill icon={false} tone="warning">{FAULT_LABELS[r.summary.fault] ?? r.summary.fault}</Pill> : <span className="mut">standard</span>}
+                  {r.summary?.trigger === "schedule" && <div className="mut" style={{ fontSize: 12 }}><CalendarClock size={11} /> scheduled</div>}</td>
                 <td><RunStatus r={r} /></td>
                 <td>{r.pass_rate != null ? <strong>{pct(r.pass_rate)}</strong> : "—"}</td><td className="mut">{ci(r.summary?.pass_rate_ci)}</td>
                 <td>{c ? <Pill tone={c.verdict === "better" ? "good" : c.verdict === "worse" ? "critical" : "neutral"}>

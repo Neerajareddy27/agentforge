@@ -1,14 +1,16 @@
 import csv
 import io
 import json
-from datetime import datetime
+import re
+import time
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
-from pydantic import BaseModel, Field
-from sqlalchemy import select
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from .. import auth, evals, faults, jobs, models, runtime
+from .. import auth, evals, faults, jobs, models, runtime, schedules
 from ..db import get_db
 from ..spec import AgentSpec
 from .agents import agent_chunks, owned_agent
@@ -159,26 +161,10 @@ def _run_out(db: Session, r: models.EvalRun) -> dict:
 
 
 def _queue_run(db: Session, background: BackgroundTasks, a: models.Agent, body: EvalIn) -> models.EvalRun:
-    v = next((x for x in a.versions if x.number == body.version), None) if body.version else a.versions[-1]
-    if v is None:
-        raise HTTPException(404, "version not found")
-    n = len(db.scalars(select(models.TestCase.id).where(models.TestCase.agent_id == a.id,
-                                                        models.TestCase.approved.is_(True))).all())
-    if n == 0:
-        raise HTTPException(422, "no approved test cases: add or approve some first")
-    if body.fault is not None:
-        ok = faults.applicable(AgentSpec.model_validate(v.spec))
-        if body.fault not in ok:
-            raise HTTPException(422, f"fault '{body.fault}' does not apply to this agent version; applicable: {ok or 'none'}")
-    elif body.scorer == "contains" and db.scalar(select(models.TestCase.id).where(
-            models.TestCase.agent_id == a.id, models.TestCase.approved.is_(True), models.TestCase.expected == "")):
-        raise HTTPException(422, "the 'contains' scorer needs an expected answer on every approved case")
-    r = models.EvalRun(agent_id=a.id, version_id=v.id, trials=body.trials, n_cases=n,
-                       summary={"fault": body.fault} if body.fault else {})
-    db.add(r)
-    db.flush()
-    jobs.enqueue(db, r, body.scorer, body.fault)  # run and its queue entry commit together: no run without a job
-    db.commit()
+    try:
+        r = jobs.queue_run(db, a, version=body.version, trials=body.trials, scorer=body.scorer, fault=body.fault)
+    except jobs.QueueError as e:
+        raise HTTPException(e.status, str(e)) from None
     background.add_task(jobs.kick)
     return r
 
@@ -236,3 +222,89 @@ def get_eval(agent_id: int, run_id: int, user: models.User = Depends(auth.curren
     if not r or r.agent_id != agent_id:
         raise HTTPException(404, "eval run not found")
     return _run_out(db, r)
+
+
+# ------------------------------------------------------------------ scheduled re-tests and alerts
+def _schedule_out(s: models.AgentSchedule | None) -> dict:
+    s = s or models.AgentSchedule(enabled=False, every_hours=24, scorer="judge", robustness=False, max_drop=10.0,
+                                  min_pass_rate=None, webhook_url=None, next_run_at=0.0, last_run_at=None)
+    iso = lambda t: datetime.fromtimestamp(t, tz=timezone.utc).isoformat() if t else None  # noqa: E731
+    return {"enabled": s.enabled, "every_hours": s.every_hours, "scorer": s.scorer, "robustness": s.robustness,
+            "max_drop": s.max_drop, "min_pass_rate": s.min_pass_rate, "webhook_url": s.webhook_url,
+            "next_run_at": iso(s.next_run_at) if s.enabled else None, "last_run_at": iso(s.last_run_at),
+            "every_hours_choices": list(schedules.EVERY_HOURS)}
+
+
+class ScheduleIn(BaseModel):
+    enabled: bool
+    every_hours: int = 24
+    scorer: str = Field("judge", pattern="^(judge|contains)$")
+    robustness: bool = False
+    max_drop: float = Field(10.0, ge=1, le=100)
+    min_pass_rate: float | None = Field(None, ge=0, le=1)
+    webhook_url: str | None = Field(None, max_length=1000)
+
+    @field_validator("every_hours")
+    @classmethod
+    def _every(cls, v):
+        if v not in schedules.EVERY_HOURS:
+            raise ValueError(f"every_hours must be one of {list(schedules.EVERY_HOURS)}")
+        return v
+
+    @field_validator("webhook_url")
+    @classmethod
+    def _hook(cls, v):
+        v = (v or "").strip() or None
+        if v and not re.match(r"^https?://[^\s/{}]+(/\S*)?$", v):
+            raise ValueError("webhook_url must be an http(s) URL")
+        return v
+
+
+@router.get("/schedule")
+def get_schedule(agent_id: int, user: models.User = Depends(auth.current_user), db: Session = Depends(get_db)):
+    owned_agent(db, agent_id, user)
+    return _schedule_out(db.get(models.AgentSchedule, agent_id))
+
+
+@router.put("/schedule")
+def put_schedule(agent_id: int, body: ScheduleIn, user: models.User = Depends(auth.current_user),
+                 db: Session = Depends(get_db)):
+    owned_agent(db, agent_id, user)
+    s = db.get(models.AgentSchedule, agent_id) or models.AgentSchedule(agent_id=agent_id, next_run_at=0.0)
+    restart = body.enabled and (not s.enabled or s.every_hours != body.every_hours)
+    for k, v in body.model_dump().items():
+        setattr(s, k, v)
+    if restart:  # first re-test one interval from now; the user can run tests by hand any time
+        s.next_run_at = time.time() + body.every_hours * 3600
+    db.add(s)
+    db.commit()
+    return _schedule_out(s)
+
+
+@router.post("/schedule/test-alert")
+def test_alert(agent_id: int, user: models.User = Depends(auth.current_user), db: Session = Depends(get_db)):
+    """Send a test message to the webhook, so a typo shows up now rather than when something breaks."""
+    owned_agent(db, agent_id, user)
+    s = db.get(models.AgentSchedule, agent_id)
+    if not s or not s.webhook_url:
+        raise HTTPException(422, "save a webhook URL first")
+    a = schedules.raise_alert(db, agent_id, "test", "Test alert: if you can read this, alerts reach you.")
+    a.seen = True  # a test isn't news: keep it out of the "new alerts" badge
+    db.commit()
+    return {"delivery": a.delivery}
+
+
+@router.get("/alerts")
+def list_alerts(agent_id: int, user: models.User = Depends(auth.current_user), db: Session = Depends(get_db)):
+    owned_agent(db, agent_id, user)
+    rows = db.scalars(select(models.Alert).where(models.Alert.agent_id == agent_id)
+                      .order_by(models.Alert.id.desc()).limit(50)).all()
+    return [{"id": x.id, "run_id": x.run_id, "kind": x.kind, "message": x.message, "details": x.details, "seen": x.seen,
+             "delivery": x.delivery, "created_at": x.created_at} for x in rows]
+
+
+@router.post("/alerts/seen", status_code=204)
+def mark_alerts_seen(agent_id: int, user: models.User = Depends(auth.current_user), db: Session = Depends(get_db)):
+    owned_agent(db, agent_id, user)
+    db.execute(update(models.Alert).where(models.Alert.agent_id == agent_id, models.Alert.seen.is_(False)).values(seen=True))
+    db.commit()

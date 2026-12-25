@@ -197,6 +197,7 @@ def run_eval_job(run_id: int, scorer: str = "judge", session_factory=SessionLoca
 
     with session_factory() as db:
         run = db.get(models.EvalRun, run_id)
+        trigger = (run.summary or {}).get("trigger", "manual")  # manual | schedule; kept when the summary is rebuilt
         version = db.get(models.AgentVersion, run.version_id)
         agent = db.get(models.Agent, run.agent_id)
         spec = AgentSpec.model_validate(version.spec)
@@ -254,6 +255,7 @@ def run_eval_job(run_id: int, scorer: str = "judge", session_factory=SessionLoca
                        "not_exercised_runs": not_exercised, "fault": fault, "flaky_cases": report.flaky_cases,
                        "pass_rate_ci": wilson(report.pass_rate, n_scored) if n_scored else None, "comparison": None}
             summary["scorer"], summary["grounded"] = scorer, bool(refs) and scorer == "judge"
+            summary["trigger"] = trigger
             prev = pick_baseline(db, run, version, summary)
             if upload and prev and report.experiment_id:
                 from evalforge.client import get_client
