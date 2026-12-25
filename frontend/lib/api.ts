@@ -62,7 +62,7 @@ export type EvalResult = { case_id: number; trial: number; input: string; expect
 export type EvalRun = { id: number; version: number; status: string; trials: number; n_cases: number;
   pass_rate: number | null; error: string | null; evalforge_experiment_id: number | null; created_at: string;
   finished_at: string | null; results: EvalResult[] | null;
-  summary: { n_scored_cases?: number; errored_runs?: number; not_exercised_runs?: number; fault?: string | null;
+  summary: { n_scored_cases?: number; restarts?: number; errored_runs?: number; not_exercised_runs?: number; fault?: string | null;
     flaky_cases?: string[]; pass_rate_ci?: [number, number] | null;
     comparison?: { vs_run: number; vs_version: number | null; verdict: string; p_value: number; mean_diff: number;
       improvements: number; regressions: number } | null } };

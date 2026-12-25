@@ -149,6 +149,8 @@ def get_agent(agent_id: int, user: models.User = Depends(auth.current_user), db:
 @router.delete("/agents/{agent_id}", status_code=204)
 def delete_agent(agent_id: int, user: models.User = Depends(auth.current_user), db: Session = Depends(get_db)):
     a = owned_agent(db, agent_id, user)
+    run_ids = select(models.EvalRun.id).where(models.EvalRun.agent_id == a.id)
+    db.execute(models.EvalJob.__table__.delete().where(models.EvalJob.run_id.in_(run_ids)))
     for model in (models.Chunk, models.TestCase, models.EvalRun):
         for row in db.scalars(select(model).where(model.agent_id == a.id)):
             db.delete(row)

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import auth, evals, faults, models, runtime
+from .. import auth, evals, faults, jobs, models, runtime
 from ..db import get_db
 from ..spec import AgentSpec
 from .agents import agent_chunks, owned_agent
@@ -176,8 +176,10 @@ def _queue_run(db: Session, background: BackgroundTasks, a: models.Agent, body: 
     r = models.EvalRun(agent_id=a.id, version_id=v.id, trials=body.trials, n_cases=n,
                        summary={"fault": body.fault} if body.fault else {})
     db.add(r)
+    db.flush()
+    jobs.enqueue(db, r, body.scorer, body.fault)  # run and its queue entry commit together: no run without a job
     db.commit()
-    background.add_task(evals.run_eval_job, r.id, body.scorer, fault=body.fault)  # background tasks run one at a time
+    background.add_task(jobs.kick)
     return r
 
 

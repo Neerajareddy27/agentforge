@@ -5,6 +5,7 @@ os.environ["GROQ_API_KEY"] = "test-key-not-real"  # makes the 'groq' provider "a
 os.environ.pop("GEMINI_API_KEY", None)
 os.environ.pop("EVALFORGE_URL", None)
 os.environ["AGENTFORGE_EMBEDDINGS"] = "0"  # no model download in tests; embedding tests install a fake model
+os.environ["AGENTFORGE_JOBS"] = "inline"  # queued eval runs execute in the request's background task
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

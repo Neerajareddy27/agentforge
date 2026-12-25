@@ -109,6 +109,12 @@ tier's daily limit and are excluded as errored).
   change the path or host, and caps time and response size.
 - **Test cases drafted from documents start as drafts.** A model grading itself on questions it wrote is circular, so a
   person approves them first. Near-duplicate drafts are dropped (a real run produced two).
+- **Test runs survive restarts.** Queueing a run saves it and a queue entry in one transaction. A worker claims the
+  entry with a lease (an atomic update, so with several workers exactly one gets it) and renews the lease while it runs.
+  If the server is killed mid-run, the lease runs out and the run is picked up again and run from the start; after
+  three interruptions it is marked failed instead of looping. Checked by killing the server with `SIGKILL` mid-run: after
+  the restart the run finished with every case scored. The API process runs one worker; set `AGENTFORGE_WORKER=0` and
+  run `python -m app.worker` to run workers separately.
 - **Comparisons are like-for-like**: a version is compared with the closest earlier version graded the same way
   (same scorer, same grounding); otherwise the verdict measures the judge, not the agent.
 - **Export as code** renders a runnable LangGraph + FastAPI project from templates, with the platform's own runtime
@@ -132,6 +138,7 @@ Local development: `pip install -e "backend[dev]"` plus the EvalForge SDK (`pip 
 | `AGENTFORGE_LLM_RPM` | Client-side requests/minute cap for free tiers |
 | `DATABASE_URL` | Postgres (`postgresql://…`) or SQLite (default) |
 | `AGENTFORGE_ALLOW_PRIVATE_TOOLS=1` | Development only: let tools reach internal addresses |
+| `AGENTFORGE_WORKER=0` | Don't run test runs in the API process (run `python -m app.worker` instead) |
 | `AGENTFORGE_API_URL` (dashboard) | Where the dashboard's server reaches the API |
 
 ## API
@@ -172,10 +179,11 @@ keeps unrelated questions out of meaning search and leaves that last case to BM2
 small and written for this purpose, so treat the numbers as a sanity check rather than a general result. The model's recommended query prefix made results slightly worse here and is not used.
 
 ## Tests
-`cd backend && pytest`: 52 tests with a scripted fake model and a fake embedding model (no API calls, no download):
+`cd backend && pytest`: 58 tests with a scripted fake model and a fake embedding model (no API calls, no download):
 auth and isolation between users, the SSRF guard against internal addresses and redirects, hybrid retrieval (vectors
 stored, backfilled, recomputed after a model change, deleted with the document), the runtime loop, drafting and de-duplication, evals with
-trials and rate-limit errors, baseline selection, every robustness fault and its scoring, and an export run in a separate Python process. CI runs them on SQLite
+trials and rate-limit errors, the job queue (a run whose worker died is picked up again, only one of several workers
+claims a run, endless interruptions give up), baseline selection, every robustness fault and its scoring, and an export run in a separate Python process. CI runs them on SQLite
 and Postgres and builds the dashboard. `docker compose up` was verified end to end on Postgres.
 
 ## Limits
@@ -185,7 +193,8 @@ and Postgres and builds the dashboard. `docker compose up` was verified end to e
   the demo's Dockerfile does. The retrieval benchmark is small (36 questions). Scanned PDFs need OCR (not included).
 - The SSRF check resolves the host before connecting; a DNS-rebinding attack isn't fully prevented. Use an egress
   firewall for hard isolation.
-- Eval runs execute as in-process background tasks, not a job queue; a restart interrupts a running eval.
+- An interrupted test run starts again from the first case (finished cases are not kept), and it waits for the lease
+  (60 s) to run out before it is picked up. Runs execute one at a time per worker.
 - The judge is an LLM; calibrate it against human labels (EvalForge's review queues) before trusting it blindly.
 - One user per workspace; no teams yet.
 

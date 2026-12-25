@@ -116,3 +116,17 @@ class EvalRun(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class EvalJob(Base):
+    """The queue entry behind a queued or running eval run (deleted when the run finishes). A worker holds a *lease*
+    on the job and keeps renewing it while the run executes; if the worker dies (restart, crash, deploy), the lease
+    runs out and any worker picks the run up again. Times are epoch seconds so the comparison is the same in SQLite
+    and Postgres."""
+    __tablename__ = "eval_jobs"
+    run_id: Mapped[int] = mapped_column(ForeignKey("eval_runs.id", ondelete="CASCADE"), primary_key=True)
+    scorer: Mapped[str] = mapped_column(String(20), default="judge")
+    fault: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    worker: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    lease_until: Mapped[float] = mapped_column(Float, default=0.0)  # 0: never claimed, or released

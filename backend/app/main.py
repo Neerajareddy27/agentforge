@@ -1,16 +1,30 @@
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import demo, models  # noqa: F401
+from . import demo, jobs, models  # noqa: F401
 from .db import Base, engine
 from .routers import agents, auth, tests
 
 Base.metadata.create_all(engine)
 
-app = FastAPI(title="AgentForge", version="0.1.0")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Eval runs live in a database-backed queue (jobs.py): this process works through it unless workers run separately.
+    worker = os.getenv("AGENTFORGE_WORKER", "1") != "0" and not jobs.INLINE
+    if worker:
+        jobs.start()
+    yield
+    if worker:
+        jobs.stop()
+
+
+app = FastAPI(title="AgentForge", version="0.1.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000").split(","),
                    allow_methods=["*"], allow_headers=["*"])
 for r in (auth, agents, tests):

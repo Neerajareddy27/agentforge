@@ -26,7 +26,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
           <div className="mut">{fault ? <>Broken on purpose: {fault.simulates}. Passes if the agent {fault.expected}.</> : "This fault no longer applies to the latest version."}</div>
         </div></div>)}
       {active && <div className="verdict neutral"><Scale size={20} /><div><strong>Running {r.n_cases} cases × {r.trials} trial(s)…</strong>
-        <div className="mut">This page refreshes by itself. Free model tiers are rate-limited, so this can take a few minutes.</div></div></div>}
+        <div className="mut">This page refreshes by itself. Free model tiers are rate-limited, so this can take a few minutes. Runs are queued in the database: if the server restarts, the run is picked up again.</div></div></div>}
       {r.status === "failed" && <div className="notice err"><CircleX size={20} /><div><strong>The run failed.</strong><div className="mut">{r.error}</div></div></div>}
       {r.status === "done" && (<>
         <div className="cards">
@@ -47,6 +47,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             </div>
           </div>
         )}
+        {s.restarts ? <p className="mut" style={{ fontSize: 13 }}><TriangleAlert size={13} /> The server stopped while this run was in progress{s.restarts > 1 ? ` (${s.restarts} times)` : ""}; it was picked up again and run from the start, so every result here comes from one complete run.</p> : null}
         {!c && <p className="mut" style={{ fontSize: 13 }}>{r.evalforge_experiment_id ? `Saved as EvalForge experiment #${r.evalforge_experiment_id}. Run tests on the next version to get a significance verdict.` : "Connect EvalForge (EVALFORGE_URL) to get confidence-checked comparisons between versions."}</p>}
       </>)}
       {results.length > 0 && (
