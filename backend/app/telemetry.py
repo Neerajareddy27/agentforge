@@ -32,6 +32,15 @@ _provider = None
 MAX_ATTR = 8000  # characters per text attribute: enough for an answer, not a whole document dump
 
 
+_SECRETS = __import__("re").compile(r"\b(org_[A-Za-z0-9]{8,}|gsk_[A-Za-z0-9]{8,}|sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,})")
+
+
+def redact(text):
+    """Provider error messages can carry account identifiers (Groq puts the organization id in every 429) or, in
+    misconfigured setups, key fragments. Strip them before an error is stored or uploaded."""
+    return _SECRETS.sub(lambda m: m.group(0)[:4] + "…", text) if isinstance(text, str) else text
+
+
 def endpoint() -> str:
     explicit = os.getenv("AGENTFORGE_OTLP_ENDPOINT", "").strip()
     if explicit:
@@ -154,8 +163,7 @@ def child_span(name: str, kind: str = "span", model: str | None = None, input=No
         try:
             yield _SpanAdapter(s, kind)
         except BaseException as e:
-            s.set_status(Status(StatusCode.ERROR, f"{type(e).__name__}: {e}"[:500]))
-            s.record_exception(e)
+            s.set_status(Status(StatusCode.ERROR, redact(f"{type(e).__name__}: {e}")[:500]))
             raise
 
 
@@ -178,8 +186,7 @@ def chat_trace(enabled: bool, agent_id: int, agent_name: str, version: int, kind
             try:
                 yield _SpanAdapter(s, "span")
             except BaseException as e:
-                s.set_status(Status(StatusCode.ERROR, f"{type(e).__name__}: {e}"[:500]))
-                s.record_exception(e)
+                s.set_status(Status(StatusCode.ERROR, redact(f"{type(e).__name__}: {e}")[:500]))
                 raise
     finally:
         _active.reset(token)

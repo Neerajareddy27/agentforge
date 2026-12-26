@@ -139,3 +139,11 @@ def test_inside_an_eval_run_spans_go_to_the_evalforge_sdk_and_accept_attributes(
     assert run["meta"]["agentforge.steps"] == 1 and run["output"] == "30 days"
     assert {s["trace_id"] for s in sent} == {sent[-1]["trace_id"]}  # nested in the eval case's trace
     assert not telemetry.active()
+
+
+def test_provider_account_ids_are_redacted_from_stored_errors():
+    """Groq's 429 messages include the organization id; it must not end up in test results, traces or EvalForge."""
+    msg = "RateLimitError: Rate limit reached in organization `org_01abcdefghijklmnop` service tier on_demand; key gsk_ABCDEFGH1234"
+    out = telemetry.redact(msg)
+    assert "org_01abcdefghijklmnop" not in out and "gsk_ABCDEFGH1234" not in out and out.startswith("RateLimitError")
+    assert evals.redact is telemetry.redact and telemetry.redact(None) is None

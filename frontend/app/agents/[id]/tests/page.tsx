@@ -236,7 +236,9 @@ export default async function Tests({ params, searchParams }: { params: Promise<
                 <td>{r.summary?.fault ? <Pill icon={false} tone="warning">{FAULT_LABELS[r.summary.fault] ?? r.summary.fault}</Pill> : <span className="mut">standard</span>}
                   {r.summary?.trigger === "schedule" && <div className="mut" style={{ fontSize: 12 }}><CalendarClock size={11} /> scheduled</div>}</td>
                 <td><RunStatus r={r} /></td>
-                <td>{r.pass_rate != null ? <strong>{pct(r.pass_rate)}</strong> : "—"}</td><td className="mut">{ci(r.summary?.pass_rate_ci)}</td>
+                <td>{r.pass_rate != null ? <strong>{pct(r.pass_rate)}</strong> : "—"}
+                  {r.status === "done" && (r.summary?.errored_runs ?? 0) > 0 && <div className="mut" style={{ fontSize: 12 }} title="rate limits or timeouts: not counted">
+                    {r.summary?.n_scored_cases} of {r.n_cases} scored</div>}</td><td className="mut">{ci(r.summary?.pass_rate_ci)}</td>
                 <td>{c ? <Pill tone={c.verdict === "better" ? "good" : c.verdict === "worse" ? "critical" : "neutral"}>
                   {c.verdict === "no significant difference" ? `not significant (p=${c.p_value.toFixed(2)})` : `${c.verdict} (p=${c.p_value.toFixed(3)})`}</Pill> : <span className="mut">—</span>}</td>
                 <td className="mut">{new Date(r.created_at).toLocaleString()}</td></tr>

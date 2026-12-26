@@ -49,7 +49,7 @@ Saturday") until facts that follow directly from the documents were allowed.
 | Watch | 8 real chats → EvalForge monitor "states the 45-day window": **8/8** |
 | Regress | v2 switches the knowledge base off by mistake. Without the document the model guesses the usual 30 days: **0/8**. EvalForge, per version on real traffic: **v2 is worse, p = 0.0002** (Fisher exact) |
 | Review | 8 wrong answers marked in EvalForge with the correct answer (the script plays the reviewer and says so) |
-| Improve | AgentForge imports **7** as draft cases (1 near-duplicate skipped); approved; **v2 0%**, v3 (knowledge back on) **100%** |
+| Improve | AgentForge imports **7** as draft cases (1 near-duplicate skipped); approved; **v2 0/7**; v3 (knowledge back on) **4/4 scored**. The other 3 hit Groq's free-tier daily request limit (100/day): recorded as *errored* and excluded, not counted as failures. With 4 paired cases the change is "not significant" (p = 0.125); the exact test needs at least 6 cases that change |
 
 The first run of this script found two real problems that unit tests had missed: test runs failed whenever EvalForge
 was connected (fixed), and the model writes "45 days" with a narrow no-break space, so plain text matching scored
@@ -230,7 +230,7 @@ keeps unrelated questions out of meaning search and leaves that last case to BM2
 small and written for this purpose, so treat the numbers as a sanity check rather than a general result. The model's recommended query prefix made results slightly worse here and is not used.
 
 ## Tests
-`cd backend && pytest`: 78 tests with a scripted fake model and a fake embedding model (no API calls, no download):
+`cd backend && pytest`: 79 tests with a scripted fake model and a fake embedding model (no API calls, no download):
 auth and isolation between users, the SSRF guard against internal addresses and redirects, hybrid retrieval (vectors
 stored, backfilled, recomputed after a model change, deleted with the document), the runtime loop, drafting and de-duplication, evals with
 trials and rate-limit errors, the job queue (a run whose worker died is picked up again, only one of several workers

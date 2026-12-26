@@ -157,6 +157,9 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text or "").translate(_DASHES)).strip().casefold()
 
 
+from .telemetry import redact  # noqa: E402  (provider errors carry account ids)
+
+
 def contains(output: dict, expected: str, question: str = "") -> float:
     """Cheap and deterministic: the expected text appears in the answer (case, spacing and dash style ignored)."""
     return float(normalize(expected) in normalize((output or {}).get("answer") or ""))
@@ -255,7 +258,7 @@ def run_eval_job(run_id: int, scorer: str = "judge", session_factory=SessionLoca
                         "citations": [c["document"] for c in (r["output"] or {}).get("citations", [])] if isinstance(r["output"], dict) else [],
                         "reason": (r["output"] or {}).get("judge_reason", "") if isinstance(r["output"], dict) else "",
                         "status": ("not_exercised" if r["status"] == "errored" and "FaultNotExercised" in (r["error"] or "")
-                                   else r["status"]), "error": r["error"],
+                                   else r["status"]), "error": redact(r["error"]),
                         **({"tool_results": [{"name": t["name"], "result": t["result"][:600], "fault": bool(t.get("fault"))}
                                              for t in (r["output"] or {}).get("tool_calls", [])]}
                            if fault and isinstance(r["output"], dict) else {})} for r in report.results]
@@ -281,6 +284,6 @@ def run_eval_job(run_id: int, scorer: str = "judge", session_factory=SessionLoca
             run.summary = summary
             run.status = "done"
         except Exception as e:  # recorded, not raised: this runs in the background
-            run.status, run.error = "failed", f"{type(e).__name__}: {e}"[:1000]
+            run.status, run.error = "failed", redact(f"{type(e).__name__}: {e}")[:1000]
         run.finished_at = datetime.now(timezone.utc)
         db.commit()

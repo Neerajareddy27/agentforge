@@ -125,7 +125,11 @@ def main():
                 break
             time.sleep(3)
         rate = f"{run['pass_rate']:.0%}" if run["pass_rate"] is not None else "—"
-        print(f"    v{run['version']} test run #{run['id']}: {run['status']}, pass rate {rate} on {run['n_cases']} cases"
+        sm = run.get("summary") or {}
+        errored = sm.get("errored_runs") or 0
+        print(f"    v{run['version']} test run #{run['id']}: {run['status']}, pass rate {rate} on "
+              f"{sm.get('n_scored_cases', run['n_cases'])} scored cases"
+              + (f" ({errored} not scored: rate limits or timeouts, excluded)" if errored else "")
               + (f" ({run['error']})" if run["error"] else ""))
         return run
 
