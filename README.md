@@ -182,6 +182,7 @@ Local development: `pip install -e "backend[dev]"` plus the EvalForge SDK (`pip 
 | `DATABASE_URL` | Postgres (`postgresql://…`) or SQLite (default) |
 | `AGENTFORGE_ALLOW_PRIVATE_TOOLS=1` | Development only: let tools reach internal addresses |
 | `AGENTFORGE_OTLP_ENDPOINT` | Where live-chat traces go (default: `EVALFORGE_URL` + `/v1/traces`) |
+| `AGENTFORGE_INSTANCE_ID` | Name for this installation in traces (default: a random id stored in the database), so two AgentForge installations' "agent #1" never mix in EvalForge |
 | `EVALFORGE_UI_URL` | EvalForge dashboard address, for "open trace" links next to chat answers |
 | `AGENTFORGE_WORKER=0` | Don't run test runs in the API process (run `python -m app.worker` instead) |
 | `AGENTFORGE_PUBLIC_URL` | Dashboard address, so webhook alerts link to the run |

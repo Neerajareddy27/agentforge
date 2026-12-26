@@ -40,6 +40,8 @@ def test_reviewed_failures_become_draft_cases_once(client, evalforge):
     assert p["connected"] and p["pending"] == 2 and p["preview"][0]["reviewer"] == "ana" and p["preview"][0]["version"] == 2
     url, params = evalforge["calls"][-1]
     assert url == "http://evalforge.test:8310/api/review-items/failed" and ("attr", f"agentforge.agent.id:{aid}") in params
+    inst = client.get(f"/api/agents/{aid}/tracing", headers=h).json()["instance"]
+    assert ("attr", f"agentforge.instance:{inst}") in params  # never another installation's agent #N
 
     r = client.post(f"/api/agents/{aid}/cases/from-evalforge", headers=h)
     assert r.status_code == 201 and r.json() == {"imported": 2, "skipped_duplicates": 0, "without_correct_answer": 1, "remaining": 0}

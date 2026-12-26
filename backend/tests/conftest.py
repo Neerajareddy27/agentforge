@@ -17,8 +17,11 @@ from app.main import app  # noqa: E402
 
 @pytest.fixture()
 def client():
+    from app import instance
+
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
+    instance.forget()
     return TestClient(app)
 
 

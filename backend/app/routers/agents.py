@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import auth, demo, export, http_tools, knowledge, models, runtime, telemetry, templates
+from .. import auth, demo, export, http_tools, instance, knowledge, models, runtime, telemetry, templates
 from ..db import get_db
 from ..spec import AgentSpec, HttpTool, available_providers, check_provider
 
@@ -342,8 +342,9 @@ def chat(agent_id: int, body: ChatIn, user: models.User = Depends(auth.session_o
     tr = db.get(models.AgentTracing, a.id)
     trace_id = None
     try:
-        with telemetry.chat_trace(bool(tr and tr.enabled), a.id, a.name, v.number, spec.kind,
-                                  f"{spec.model.provider}/{spec.model.model}", body.message) as t:
+        traced = bool(tr and tr.enabled)
+        with telemetry.chat_trace(traced, a.id, a.name, v.number, spec.kind, f"{spec.model.provider}/{spec.model.model}",
+                                  body.message, instance=instance.instance_id(db) if traced else "") as t:
             rt = runtime.AgentRuntime(spec, agent_chunks(db, a.id) if spec.knowledge.enabled else [])
             out = rt.run(body.message, body.history)
             if t is not None:
@@ -359,13 +360,13 @@ def chat(agent_id: int, body: ChatIn, user: models.User = Depends(auth.session_o
 
 
 # ------------------------------------------------------------------ live monitoring (OpenTelemetry)
-def _tracing_out(tr: models.AgentTracing | None) -> dict:
+def _tracing_out(tr: models.AgentTracing | None, inst: str = "") -> dict:
     from urllib.parse import urlsplit
 
     ep = telemetry.endpoint()
     ui = os.getenv("EVALFORGE_UI_URL", "").rstrip("/")
     return {"enabled": bool(tr and tr.enabled), "available": telemetry.available(),
-            "endpoint_host": urlsplit(ep).netloc if ep else None, "evalforge_ui": ui or None}
+            "endpoint_host": urlsplit(ep).netloc if ep else None, "evalforge_ui": ui or None, "instance": inst}
 
 
 class TracingIn(BaseModel):
@@ -375,7 +376,7 @@ class TracingIn(BaseModel):
 @router.get("/agents/{agent_id}/tracing")
 def get_tracing(agent_id: int, user: models.User = Depends(auth.current_user), db: Session = Depends(get_db)):
     owned_agent(db, agent_id, user)
-    return _tracing_out(db.get(models.AgentTracing, agent_id))
+    return _tracing_out(db.get(models.AgentTracing, agent_id), instance.instance_id(db))
 
 
 @router.put("/agents/{agent_id}/tracing")
@@ -388,7 +389,7 @@ def put_tracing(agent_id: int, body: TracingIn, user: models.User = Depends(auth
     tr.enabled, tr.updated_at = body.enabled, models.now()
     db.add(tr)
     db.commit()
-    return _tracing_out(tr)
+    return _tracing_out(tr, instance.instance_id(db))
 
 
 # ------------------------------------------------------------------ export as code

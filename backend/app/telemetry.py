@@ -168,7 +168,8 @@ def child_span(name: str, kind: str = "span", model: str | None = None, input=No
 
 
 @contextmanager
-def chat_trace(enabled: bool, agent_id: int, agent_name: str, version: int, kind: str, model: str, message: str):
+def chat_trace(enabled: bool, agent_id: int, agent_name: str, version: int, kind: str, model: str, message: str,
+               instance: str = ""):
     """Wrap one chat. Yields a span adapter (with .trace_id), or None when this chat is not traced."""
     if not (enabled and available()):
         yield None
@@ -178,7 +179,8 @@ def chat_trace(enabled: bool, agent_id: int, agent_name: str, version: int, kind
     attrs = {"openinference.span.kind": "AGENT", "gen_ai.operation.name": "invoke_agent",
              "gen_ai.agent.id": str(agent_id), "gen_ai.agent.name": agent_name,
              "agentforge.agent.id": agent_id, "agentforge.agent.name": agent_name, "agentforge.agent.version": version,
-             "agentforge.agent.kind": kind, "agentforge.model": model, "input.value": _text(message)}
+             "agentforge.agent.kind": kind, "agentforge.model": model, "agentforge.instance": instance,
+             "input.value": _text(message)}
     token = _active.set(True)
     try:
         with get_tracer().start_as_current_span("agentforge.chat", attributes=attrs, record_exception=False,

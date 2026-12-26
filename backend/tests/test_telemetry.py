@@ -34,7 +34,12 @@ def test_tracing_is_off_by_default_and_needs_an_endpoint(client, monkeypatch):
     monkeypatch.delenv("AGENTFORGE_OTLP_ENDPOINT", raising=False)
     monkeypatch.delenv("EVALFORGE_URL", raising=False)
     t = client.get(f"/api/agents/{aid}/tracing", headers=h).json()
+    inst = t.pop("instance")
     assert t == {"enabled": False, "available": False, "endpoint_host": None, "evalforge_ui": None}
+    assert len(inst) == 12 and client.get(f"/api/agents/{aid}/tracing", headers=h).json()["instance"] == inst  # stable
+    monkeypatch.setenv("AGENTFORGE_INSTANCE_ID", "staging")
+    assert client.get(f"/api/agents/{aid}/tracing", headers=h).json()["instance"] == "staging"
+    monkeypatch.delenv("AGENTFORGE_INSTANCE_ID")
     r = client.put(f"/api/agents/{aid}/tracing", headers=h, json={"enabled": True})
     assert r.status_code == 422 and "no trace endpoint" in r.json()["detail"]
     monkeypatch.setenv("EVALFORGE_URL", "http://evalforge.example.com:8123/")
@@ -59,6 +64,7 @@ def test_a_traced_chat_becomes_one_trace_with_agent_and_tool_spans(client, scrip
     a = root.attributes
     assert a["agentforge.agent.id"] == aid and a["agentforge.agent.name"] == "support" and a["agentforge.agent.version"] == 1
     assert a["gen_ai.agent.name"] == "support" and a["agentforge.model"] == "groq/openai/gpt-oss-120b"
+    assert a["agentforge.instance"] == client.get(f"/api/agents/{aid}/tracing", headers=h).json()["instance"]
     assert a["input.value"] == "refund window?" and a["output.value"] == "30 days [policy.md]"
     assert list(a["agentforge.citations"]) == ["policy.md #0"] and a["agentforge.tool_calls"] == 1
     tool = got["execute_tool search_documents"]

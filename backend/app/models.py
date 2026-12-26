@@ -192,3 +192,11 @@ class EvalForgeImport(Base):
     case_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     outcome: Mapped[str] = mapped_column(String(20))  # imported | duplicate
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+
+
+class InstanceInfo(Base):
+    """Small key/value facts about this AgentForge installation (e.g. its id, so EvalForge can tell two
+    installations' agent #1 apart)."""
+    __tablename__ = "instance_info"
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200))

@@ -39,12 +39,15 @@ def imported_items(db, agent_id: int) -> set[int]:
     return set(db.scalars(select(models.EvalForgeImport.item_id).where(models.EvalForgeImport.agent_id == agent_id)))
 
 
-def fetch_failures(agent_id: int) -> list[dict]:
+def fetch_failures(db, agent_id: int) -> list[dict]:
+    from .instance import instance_id
+
     base = base_url()
     if not base:
         raise LinkError("EvalForge is not connected: set EVALFORGE_URL on the server")
-    try:
-        return FETCH(f"{base}/api/review-items/failed", [("attr", f"agentforge.agent.id:{agent_id}"), ("limit", "500")])
+    try:  # this installation's agent only: another AgentForge sending to the same EvalForge has its own agent #N
+        return FETCH(f"{base}/api/review-items/failed", [("attr", f"agentforge.instance:{instance_id(db)}"),
+                                                         ("attr", f"agentforge.agent.id:{agent_id}"), ("limit", "500")])
     except httpx.HTTPStatusError as e:
         raise LinkError(f"EvalForge answered HTTP {e.response.status_code}") from e
     except (httpx.HTTPError, ValueError) as e:
@@ -66,7 +69,7 @@ def _text(v) -> str:
 def pending(db, agent_id: int) -> list[dict]:
     """Reviewed failures for this agent that haven't been imported yet."""
     done = imported_items(db, agent_id)
-    return [f for f in fetch_failures(agent_id) if int(f["item_id"]) not in done and _text(f.get("input")).strip()]
+    return [f for f in fetch_failures(db, agent_id) if int(f["item_id"]) not in done and _text(f.get("input")).strip()]
 
 
 def import_failures(db, agent: models.Agent, room: int) -> dict:
