@@ -53,7 +53,7 @@ export type Agent = { id: number; name: string; description: string; created_at:
   latest_version: Version; n_versions: number; n_documents: number; n_test_cases: number;
   last_eval: { id: number; status: string; pass_rate: number | null; version: number | null; ci: [number, number] | null } | null;
   unseen_alerts: number };
-export type Tracing = { enabled: boolean; available: boolean; endpoint_host: string | null; evalforge_ui: string | null };
+export type Tracing = { enabled: boolean; available: boolean; endpoint_host: string | null; evalforge_ui: string | null; instance: string };
 export type Schedule = { enabled: boolean; every_hours: number; scorer: string; robustness: boolean; max_drop: number;
   min_pass_rate: number | null; webhook_url: string | null; next_run_at: string | null; last_run_at: string | null;
   every_hours_choices: number[] };

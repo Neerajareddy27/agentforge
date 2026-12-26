@@ -301,7 +301,7 @@ export default async function Tests({ params, searchParams }: { params: Promise<
             <tr key={c.id}><td>{c.input}</td><td className="mut">{c.expected || <i>none</i>}</td>
               <td><Pill icon={false}>{c.source === "evalforge" ? "real chat" : c.source}</Pill>{c.meta?.source_document ? <div className="mut" style={{ fontSize: 12 }}>{String(c.meta.source_document)}</div> : null}
                 {c.source === "evalforge" && <div className="mut" style={{ fontSize: 12, maxWidth: 260 }}>
-                  v{String(c.meta?.agent_version ?? "?")} answered: “{String(c.meta?.wrong_answer ?? "").slice(0, 120)}”
+                  v{String(c.meta?.agent_version ?? "?")} answered: “{String(c.meta?.wrong_answer ?? "").replace(/\*\*/g, "").slice(0, 120)}”
                   {c.meta?.review_note ? <> · {String(c.meta.reviewer || "reviewer")}: {String(c.meta.review_note).slice(0, 120)}</> : null}</div>}</td>
               <td>{c.approved ? <Pill tone="good">approved</Pill> : <Pill tone="warning">draft</Pill>}</td>
               <td style={{ whiteSpace: "nowrap" }}>

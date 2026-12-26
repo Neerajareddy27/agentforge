@@ -61,7 +61,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
               {" "}{!tracing.available
                 ? <>The server has no trace endpoint yet: set <code>EVALFORGE_URL</code> (or <code>AGENTFORGE_OTLP_ENDPOINT</code>) to use this.</>
                 : tracing.enabled
-                  ? <>Chats go to <code>{tracing.endpoint_host}</code>.{tracing.evalforge_ui && <> <a href={`${tracing.evalforge_ui}/traces?agent=${a.id}`} target="_blank" rel="noreferrer">See them in EvalForge ↗</a></>}</>
+                  ? <>Chats go to <code>{tracing.endpoint_host}</code>.{tracing.evalforge_ui && <> <a href={`${tracing.evalforge_ui}/traces?agent=${a.id}&instance=${encodeURIComponent(tracing.instance)}`} target="_blank" rel="noreferrer">See them in EvalForge ↗</a></>}</>
                   : <>Chats can contain personal data, so this is off until you turn it on. Traces go to <code>{tracing.endpoint_host}</code>.</>}
             </p>
           </div>
