@@ -67,9 +67,12 @@ def main():
     t = af.put(f"/api/agents/{aid}/tracing", json={"enabled": True})
     if t.status_code != 200:
         sys.exit(f"cannot turn on live monitoring: {t.text} (is EVALFORGE_URL set on the AgentForge server?)")
+    inst = t.json()["instance"]  # this installation's id: EvalForge keeps installations' agent #N apart
     name = f"states the 45-day window ({agent['name']})"
     m = ef.post("/api/monitors", json={"name": name, "scorer": "contains", "params": {"text": "45 days"},
-                                       "span_name": "agentforge.chat"}).raise_for_status().json()
+                                       "span_name": "agentforge.chat",  # this agent only: the check is about its policy
+                                       "attr": {"agentforge.instance": inst, "agentforge.agent.id": str(aid)}}
+                ).raise_for_status().json()
     print(f"    agent #{aid}, EvalForge monitor #{m['id']} ({name})")
 
     def chat_all(version_label):
@@ -86,8 +89,7 @@ def main():
                                                  "note": "simplify setup"}).raise_for_status()
     chat_all("v2")
     time.sleep(8)  # traces are exported in batches
-    g = ef.get(f"/api/monitors/{m['id']}/groups", params={"by": "agentforge.agent.version",
-                                                          "attr": f"agentforge.agent.id:{aid}"}).raise_for_status().json()
+    g = ef.get(f"/api/monitors/{m['id']}/groups", params={"by": "agentforge.agent.version"}).raise_for_status().json()
     for x in g["groups"]:
         print(f"    EvalForge: v{x['value']} passed {x['passed']}/{x['n']} real chats ({x['pass_rate']:.0%})")
     if g["comparison"]:
@@ -97,7 +99,7 @@ def main():
     step(4, "Review: failures of this agent go to a review queue; the script plays the reviewer")
     q = ef.post("/api/review-queues", json={"name": f"review {agent['name']} {secrets.token_hex(2)}", "source_type": "monitor",
                                             "source_id": m["id"], "mode": "failures", "size": 50,
-                                            "attr": {"agentforge.agent.id": str(aid)}})
+                                            "attr": {"agentforge.instance": inst, "agentforge.agent.id": str(aid)}})
     if q.status_code == 422:
         print("    nothing failed: no review needed (the model answered everything right without its documents)")
         return
