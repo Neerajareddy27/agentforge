@@ -144,9 +144,22 @@ def references_for(questions: list[str], chunks: list[dict], k: int = 3) -> dict
     return {q: "\n---\n".join(h["text"] for h in search(q, chunks, k)) for q in questions} if chunks else {}
 
 
+_DASHES = dict.fromkeys(map(ord, "\u2010\u2011\u2012\u2013\u2014\u2212"), "-")
+
+
+def normalize(text: str) -> str:
+    """For text matching: models write "30\u202fdays" (narrow no-break space) or "30\u2011day" (non-breaking hyphen),
+    which a plain substring test treats as different from "30 days". NFKC turns those into ordinary characters;
+    whitespace runs collapse to one space; case is ignored. Found on real gpt-oss-120b answers."""
+    import re
+    import unicodedata
+
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text or "").translate(_DASHES)).strip().casefold()
+
+
 def contains(output: dict, expected: str, question: str = "") -> float:
-    """Cheap and deterministic: the expected text appears in the answer (case-insensitive)."""
-    return float(expected.strip().lower() in ((output or {}).get("answer") or "").lower())
+    """Cheap and deterministic: the expected text appears in the answer (case, spacing and dash style ignored)."""
+    return float(normalize(expected) in normalize((output or {}).get("answer") or ""))
 
 
 contains.name = "contains"

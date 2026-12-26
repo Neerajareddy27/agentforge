@@ -241,3 +241,12 @@ def test_grounded_judge_accepts_facts_from_the_agents_own_tool_results():
     prompt = seen[0]
     assert "TOOL RESULTS:\norder_status" in prompt and '"carrier": "DHL"' in prompt and "count as supported" in prompt
     assert prompt.count("Refunds within 45 days.") == 1  # document search results are not duplicated as tool results
+
+
+def test_contains_ignores_unicode_spacing_and_dashes():
+    """Real gpt-oss-120b answers write "30\u202fdays" (narrow no-break space): a plain substring test scored every
+    correct answer as wrong in an end-to-end run."""
+    assert evals.contains({"answer": "Returns within 30\u202fdays of delivery."}, "30 days") == 1.0
+    assert evals.contains({"answer": "a 30\u2011day window"}, "30-day") == 1.0
+    assert evals.contains({"answer": "Within  30\n days"}, "30 DAYS") == 1.0
+    assert evals.contains({"answer": "Within 3 days"}, "30 days") == 0.0

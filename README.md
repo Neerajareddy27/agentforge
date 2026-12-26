@@ -39,6 +39,22 @@ right fact. The **grounded judge** also sees the relevant passages from the docu
 don't support; an early version of it was too strict (it failed "closed on Sundays" inferred from "open Monday to
 Saturday") until facts that follow directly from the documents were allowed.
 
+## The whole loop with EvalForge: build → watch → improve
+`scripts/loop_demo.py` runs it against live AgentForge and EvalForge servers with a real model. One run with
+`openai/gpt-oss-120b` on Groq's free tier (about 60 model calls):
+
+| Step | What happened |
+|---|---|
+| Build | Returns-policy agent v1 answers from its document (a **45**-day window); live monitoring on |
+| Watch | 8 real chats → EvalForge monitor "states the 45-day window": **8/8** |
+| Regress | v2 switches the knowledge base off by mistake. Without the document the model guesses the usual 30 days: **0/8**. EvalForge, per version on real traffic: **v2 is worse, p = 0.0002** (Fisher exact) |
+| Review | 8 wrong answers marked in EvalForge with the correct answer (the script plays the reviewer and says so) |
+| Improve | AgentForge imports **7** as draft cases (1 near-duplicate skipped); approved; **v2 0%**, v3 (knowledge back on) **100%** |
+
+The first run of this script found two real problems that unit tests had missed: test runs failed whenever EvalForge
+was connected (fixed), and the model writes "45 days" with a narrow no-break space, so plain text matching scored
+correct answers as wrong. Matching now normalises Unicode spacing and dashes, in AgentForge and EvalForge.
+
 ## Robustness: breaking the agent on purpose
 Passing your test cases shows the agent works when everything works. Robustness tests rerun the same cases with part of
 the agent's environment broken, chosen from what the agent is made of:
@@ -214,7 +230,7 @@ keeps unrelated questions out of meaning search and leaves that last case to BM2
 small and written for this purpose, so treat the numbers as a sanity check rather than a general result. The model's recommended query prefix made results slightly worse here and is not used.
 
 ## Tests
-`cd backend && pytest`: 77 tests with a scripted fake model and a fake embedding model (no API calls, no download):
+`cd backend && pytest`: 78 tests with a scripted fake model and a fake embedding model (no API calls, no download):
 auth and isolation between users, the SSRF guard against internal addresses and redirects, hybrid retrieval (vectors
 stored, backfilled, recomputed after a model change, deleted with the document), the runtime loop, drafting and de-duplication, evals with
 trials and rate-limit errors, the job queue (a run whose worker died is picked up again, only one of several workers
