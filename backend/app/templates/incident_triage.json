@@ -1,0 +1,271 @@
+{
+  "format": 1,
+  "id": "incident-triage",
+  "name": "Incident triage (SRE)",
+  "description": "Triages a production alert: investigates logs, metrics, deploys and service health over HTTP tools, and names the root cause from 10 categories (or 'undetermined'). From the ai-sre-agent project, with 20 of its recorded incidents as test cases.",
+  "source": "https://github.com/Neerajareddy27/ai-sre-agent",
+  "settings": [
+    {
+      "key": "INCIDENT_API",
+      "label": "Incident API address",
+      "default": "http://127.0.0.1:8091",
+      "help": "Where ai-sre-agent's API runs (uvicorn sre_agent.api:app --port 8091). A local address needs AGENTFORGE_ALLOW_PRIVATE_TOOLS=1 on the AgentForge server (development only)."
+    }
+  ],
+  "agent": {
+    "name": "Incident triage",
+    "description": "On-call assistant: alert in, root cause out"
+  },
+  "spec": {
+    "instructions": "You are an expert on-call SRE. You are given a production alert.\nInvestigate with the tools (logs, metrics, deploys, service health), then diagnose the ROOT cause,\nnot just the symptom. Correlate timing: compare current metrics with 1h/24h ago, check whether a\ndeploy or config change lines up with the start of the problem, and check dependencies' health.\nBe efficient: use at most a handful of tool calls. Do not guess before you have evidence.\nBeware red herrings: an unrelated deploy or noisy warning is not automatically the cause.\n\nAllowed root_cause_category values:\n- memory_leak: memory grows steadily over hours, OOM kills / GC thrash / restarts\n- bad_deploy: a recent CODE deploy introduced a regression (errors start right after it)\n- config_error: a recent CONFIG/flag/secret change broke the service\n- db_pool_exhausted: database connection pool exhausted / connection waits and timeouts\n- disk_full: disk or inode exhaustion, 'no space left on device'\n- downstream_timeout: the service is fine but a downstream dependency is slow/failing\n- cert_expired: TLS certificate expired or invalid\n- cpu_saturation: CPU pegged by the service itself (runaway loop, inefficient code) without a matching traffic increase\n- traffic_spike: request volume far above normal overwhelming capacity\n- dns_failure: name resolution failures affecting one or more services\n- undetermined: the available evidence is genuinely insufficient or contradictory to name a root cause; use this ONLY after checking logs, metrics, deploys and health, and say in suggested_fix exactly what extra data is needed\n\nInvestigation rules:\n- Read a service's logs UNFILTERED first (omit `level`). The decisive clue is often in a WARN or INFO line, and\n  a level filter hides the others. Never conclude from ERROR lines alone.\n- Check magnitudes, not just direction. Ask whether load alone explains a resource change: if CPU (or memory,\n  latency) grew by a much larger factor than request volume did, something else changed (per-request cost).\n- Check timestamps: a cause must precede its effects. A change that happened after the errors began is not the cause.\n- A dependency flagged \"degraded\" is only a suspect until its own metrics and logs confirm it.\n- Follow the failure to its source. If the alerting service fails because a call to another service fails\n  (errors, refused connections, timeouts naming it), investigate THAT service too: its health, metrics, logs and\n  recent deploys. The root cause is whatever broke there (a bad config, an exhausted resource, a crash), and that is\n  the category to report. Use `downstream_timeout` only when the dependency is slow or unreachable and nothing in its\n  own health, metrics or logs explains why.\n\nWhen to answer `undetermined`:\n- If, after checking logs, metrics, deploys and health, no specific evidence supports any single category, answer\n  `undetermined` with confidence <= 0.4 and list in suggested_fix exactly which extra data you need.\n- Small deviations from baseline, generic retry warnings, or empty/unavailable logs are NOT evidence of a specific cause.\n- Every number you cite as evidence must actually support your conclusion. If it points elsewhere, reconsider.\n\nEvery alert names an incident id like `inc-1a2b3c`: pass it as `incident` to every tool.\n\nWhen you are done, reply in plain text:\n- 1-2 sentences on the root cause, the evidence (specific log lines, metrics, deploys), and a concrete fix;\n- then a last line, exactly: `Root cause: <category>` with one category from the list above.",
+    "knowledge": {
+      "enabled": false
+    },
+    "tools": [
+      {
+        "name": "get_service_health",
+        "method": "GET",
+        "url": "{{INCIDENT_API}}/incidents/{incident}/health",
+        "description": "Health status of every service and dependency.",
+        "params": [
+          {
+            "name": "incident",
+            "type": "string",
+            "description": "the incident id from the alert, e.g. inc-1a2b3c"
+          }
+        ]
+      },
+      {
+        "name": "get_logs",
+        "method": "GET",
+        "url": "{{INCIDENT_API}}/incidents/{incident}/logs",
+        "description": "Recent log lines for a service (newest last). Call WITHOUT `level` first: WARN and INFO lines often hold the root cause, and a level filter hides the others (the result says how many it hid).",
+        "params": [
+          {
+            "name": "incident",
+            "type": "string",
+            "description": "the incident id from the alert, e.g. inc-1a2b3c"
+          },
+          {
+            "name": "service",
+            "type": "string",
+            "description": "service name, e.g. checkout-api"
+          },
+          {
+            "name": "level",
+            "type": "string",
+            "description": "optional: ERROR, WARN or INFO",
+            "required": false
+          },
+          {
+            "name": "limit",
+            "type": "integer",
+            "description": "max lines, default 40",
+            "required": false
+          }
+        ]
+      },
+      {
+        "name": "get_metrics",
+        "method": "GET",
+        "url": "{{INCIDENT_API}}/incidents/{incident}/metrics",
+        "description": "Metrics for a service now vs 1h ago and 24h ago (cpu, memory, disk, error rate, request rate, latency, db connections).",
+        "params": [
+          {
+            "name": "incident",
+            "type": "string",
+            "description": "the incident id from the alert, e.g. inc-1a2b3c"
+          },
+          {
+            "name": "service",
+            "type": "string",
+            "description": "service name"
+          }
+        ]
+      },
+      {
+        "name": "get_recent_deploys",
+        "method": "GET",
+        "url": "{{INCIDENT_API}}/incidents/{incident}/deploys",
+        "description": "Recent deploys and config changes across all services.",
+        "params": [
+          {
+            "name": "incident",
+            "type": "string",
+            "description": "the incident id from the alert, e.g. inc-1a2b3c"
+          },
+          {
+            "name": "minutes",
+            "type": "integer",
+            "description": "look-back window, default 240",
+            "required": false
+          }
+        ]
+      }
+    ],
+    "max_steps": 10
+  },
+  "scorer": "contains",
+  "cases": [
+    {
+      "input": "ALERT [incident inc-e55ee5] checkout-api: checkout-api pod restarting repeatedly (severity: high)",
+      "expected": "Root cause: memory_leak",
+      "meta": {
+        "scenario": "memory_leak-1",
+        "tier": "standard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-23b984] orders-service: orders-service 5xx error rate above 5% (severity: high)",
+      "expected": "Root cause: bad_deploy",
+      "meta": {
+        "scenario": "bad_deploy-1",
+        "tier": "standard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-3191a5] auth-service: auth-service crash-looping (severity: high)",
+      "expected": "Root cause: config_error",
+      "meta": {
+        "scenario": "config_error-1",
+        "tier": "standard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-971cb9] checkout-api: checkout-api p99 latency > 5s (severity: high)",
+      "expected": "Root cause: db_pool_exhausted",
+      "meta": {
+        "scenario": "db_pool_exhausted-1",
+        "tier": "standard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-c4d9b7] auth-service: auth-service failing writes (severity: high)",
+      "expected": "Root cause: disk_full",
+      "meta": {
+        "scenario": "disk_full-1",
+        "tier": "standard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-223ed9] checkout-api: checkout-api high latency and timeouts (severity: high)",
+      "expected": "Root cause: downstream_timeout",
+      "meta": {
+        "scenario": "downstream_timeout-1",
+        "tier": "standard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-e939d1] search-api: search-api cannot reach api.internal.example.com (severity: high)",
+      "expected": "Root cause: cert_expired",
+      "meta": {
+        "scenario": "cert_expired-1",
+        "tier": "standard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-f5e640] search-api: search-api CPU at 100% (severity: high)",
+      "expected": "Root cause: cpu_saturation",
+      "meta": {
+        "scenario": "cpu_saturation-1",
+        "tier": "standard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-3cb6f6] checkout-api: checkout-api returning 503s (severity: high)",
+      "expected": "Root cause: traffic_spike",
+      "meta": {
+        "scenario": "traffic_spike-1",
+        "tier": "standard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-7bb630] orders-service: orders-service cannot reach dependencies (severity: high)",
+      "expected": "Root cause: dns_failure",
+      "meta": {
+        "scenario": "dns_failure-1",
+        "tier": "standard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-572433] checkout-api: checkout-api 503s (severity: high)",
+      "expected": "Root cause: traffic_spike",
+      "meta": {
+        "scenario": "hard-01-benign-deploy-during-spike",
+        "tier": "hard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-9b1b04] orders-service: orders-service error rate 22% (severity: high)",
+      "expected": "Root cause: bad_deploy",
+      "meta": {
+        "scenario": "hard-02-bad-deploy-with-traffic-bump",
+        "tier": "hard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-ad7c4c] search-api: search-api latency creeping up (severity: medium)",
+      "expected": "Root cause: memory_leak",
+      "meta": {
+        "scenario": "hard-03-leak-visible-only-in-metrics",
+        "tier": "hard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-e497c6] inventory-service: inventory-service stopped responding (severity: high)",
+      "expected": "Root cause: disk_full",
+      "meta": {
+        "scenario": "hard-04-silent-service-disk-full",
+        "tier": "hard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-86148c] checkout-api: checkout-api timeouts (severity: high)",
+      "expected": "Root cause: db_pool_exhausted",
+      "meta": {
+        "scenario": "hard-05-false-dependency-alarm",
+        "tier": "hard"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-df9cae] orders-service: ledger sync failing from orders-service (severity: high)",
+      "expected": "Root cause: cert_expired",
+      "meta": {
+        "scenario": "holdout-01-expiry-in-warn-mtls",
+        "tier": "holdout"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-32720c] notifications-worker: notifications-worker CPU 100% (severity: high)",
+      "expected": "Root cause: cpu_saturation",
+      "meta": {
+        "scenario": "holdout-02-cpu-hot-loop-flat-traffic",
+        "tier": "holdout"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-7f3015] search-api: search-api slow for a few users (severity: low)",
+      "expected": "Root cause: undetermined",
+      "meta": {
+        "scenario": "holdout-03-quiet-stale-deploy",
+        "tier": "holdout"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-cafeea] checkout-api: checkout-api intermittent errors (severity: medium)",
+      "expected": "Root cause: undetermined",
+      "meta": {
+        "scenario": "holdout-04-logs-down-conflicting-hints",
+        "tier": "holdout"
+      }
+    },
+    {
+      "input": "ALERT [incident inc-57c178] search-api: search-api not indexing new documents (severity: medium)",
+      "expected": "Root cause: disk_full",
+      "meta": {
+        "scenario": "holdout-05-disk-only-in-warn",
+        "tier": "holdout"
+      }
+    }
+  ]
+}

@@ -86,3 +86,6 @@ export const ci = (c?: [number, number] | null) => (c ? `${(c[0] * 100).toFixed(
 
 export type EvalForgePending = { connected: boolean; error?: string; pending: number;
   preview: { question: string; correct_answer: string; reviewer: string; version: number | null }[] };
+export type Template = { id: string; name: string; description: string; source: string | null; tools: string[];
+  n_cases: number; scorer: string; agent: { name: string; description: string };
+  settings: { key: string; label: string; default?: string; help?: string }[] };

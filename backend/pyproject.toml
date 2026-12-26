@@ -17,7 +17,7 @@ eval = ["evalforge"]   # pip install -e ../evalforge/sdk  (or from its git repo)
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["export_templates/*.j2"]
+app = ["export_templates/*.j2", "templates/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

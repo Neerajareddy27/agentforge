@@ -110,6 +110,12 @@ tier's daily limit and are excluded as errored).
   change the path or host, and caps time and response size.
 - **Test cases drafted from documents start as drafts.** A model grading itself on questions it wrote is circular, so a
   person approves them first. Near-duplicate drafts are dropped (a real run produced two).
+- **Templates.** "Start from a template" creates a ready agent: spec, tools and approved test cases. The first one is
+  **Incident triage (SRE)** from [ai-sre-agent](https://github.com/Neerajareddy27/ai-sre-agent): its prompt, four HTTP
+  tools over that project's incident API (logs, metrics, deploys, health) and 20 recorded incidents with known root
+  causes, graded exactly (`Root cause: <category>`). The robustness faults apply to it like any agent (metrics API down,
+  an injection in log lines). Checked with the real model on Groq: 2 of 3 incidents right through the template's tools,
+  every model call and token count visible in EvalForge.
 - **Live monitoring over OpenTelemetry.** Turn it on per agent and each real chat becomes a trace: the question and
   answer, the agent's id, name and version, one span per model call (GenAI conventions: model, token usage) and one per
   tool call (arguments, result). It's standard OTLP, so EvalForge or any OpenTelemetry backend can receive it. Off by
@@ -177,6 +183,7 @@ Local development: `pip install -e "backend[dev]"` plus the EvalForge SDK (`pip 
 | `POST/GET/PATCH/DELETE /api/agents/{id}/cases` · `cases/upload` · `cases/generate` | Test cases |
 | `POST/GET /api/agents/{id}/evals[/{run}]` | Test runs (background); `"fault": "<key>"` makes one a robustness run |
 | `GET/POST /api/agents/{id}/robustness` | Faults that apply to the latest version, with results · run them all |
+| `GET /api/templates` · `POST /api/templates/{id}` | Agent templates · create an agent from one (model + settings) |
 | `GET/PUT /api/agents/{id}/tracing` | Live monitoring on/off for one agent (needs a trace endpoint on the server) |
 | `GET/POST /api/agents/{id}/cases/from-evalforge` | Reviewed failures waiting in EvalForge · import them as draft cases |
 | `GET/PUT /api/agents/{id}/schedule` · `POST …/schedule/test-alert` | Scheduled re-tests and alert rules · send a test alert to the webhook |
@@ -207,14 +214,14 @@ keeps unrelated questions out of meaning search and leaves that last case to BM2
 small and written for this purpose, so treat the numbers as a sanity check rather than a general result. The model's recommended query prefix made results slightly worse here and is not used.
 
 ## Tests
-`cd backend && pytest`: 73 tests with a scripted fake model and a fake embedding model (no API calls, no download):
+`cd backend && pytest`: 77 tests with a scripted fake model and a fake embedding model (no API calls, no download):
 auth and isolation between users, the SSRF guard against internal addresses and redirects, hybrid retrieval (vectors
 stored, backfilled, recomputed after a model change, deleted with the document), the runtime loop, drafting and de-duplication, evals with
 trials and rate-limit errors, the job queue (a run whose worker died is picked up again, only one of several workers
 claims a run, endless interruptions give up), scheduled re-tests (fire once when due, skip a busy agent, alert on drops,
 floors, failures and skipped runs, but not on manual runs or small drops; webhook guard), live-chat traces (opt-in, span
 attributes, error status, never test runs, eval runs nested in EvalForge), importing reviewed failures (once, drafts,
-duplicates skipped, EvalForge down), baseline selection, every robustness fault and its scoring, and an export run in a separate Python process. CI runs them on SQLite
+duplicates skipped, EvalForge down), templates (settings, approved cases, the incident tool's URL), baseline selection, every robustness fault and its scoring, and an export run in a separate Python process. CI runs them on SQLite
 and Postgres and builds the dashboard. `docker compose up` was verified end to end on Postgres.
 
 ## Limits

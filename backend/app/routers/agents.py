@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import auth, demo, export, http_tools, knowledge, models, runtime, telemetry
+from .. import auth, demo, export, http_tools, knowledge, models, runtime, telemetry, templates
 from ..db import get_db
 from ..spec import AgentSpec, HttpTool, available_providers, check_provider
 
@@ -134,6 +134,44 @@ def create_agent(body: AgentIn, user: models.User = Depends(auth.current_user), 
     a = models.Agent(owner_id=user.id, name=body.name.strip(), description=body.description)
     a.versions = [models.AgentVersion(number=1, spec=spec.model_dump(), note="created")]
     db.add(a)
+    db.commit()
+    return agent_out(db, a)
+
+
+# ------------------------------------------------------------------ templates
+@router.get("/templates")
+def list_templates(user: models.User = Depends(auth.current_user)):
+    return [templates.summary(t) for t in templates.load().values()]
+
+
+class FromTemplateIn(BaseModel):
+    name: str | None = Field(None, max_length=120)
+    provider: str
+    model: str
+    settings: dict[str, str] = Field(default_factory=dict)
+
+
+@router.post("/templates/{template_id}", response_model=AgentOut, status_code=201)
+def create_from_template(template_id: str, body: FromTemplateIn, user: models.User = Depends(auth.current_user),
+                         db: Session = Depends(get_db)):
+    """Create an agent from a template: its spec (with settings filled in), and its test cases, approved."""
+    t = templates.load().get(template_id)
+    if t is None:
+        raise HTTPException(404, "template not found")
+    try:
+        spec_dict = templates.fill(t, body.settings)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    spec = validated_spec({**spec_dict, "model": {"provider": body.provider, "model": body.model}})
+    info = t.get("agent", {})
+    a = models.Agent(owner_id=user.id, name=(body.name or info.get("name") or t["name"]).strip(),
+                     description=info.get("description", ""))
+    a.versions = [models.AgentVersion(number=1, spec=spec.model_dump(), note=f"from template: {t['name']}")]
+    db.add(a)
+    db.flush()
+    db.add_all([models.TestCase(agent_id=a.id, input=c["input"], expected=c.get("expected", ""), source="template",
+                                approved=True, meta={**c.get("meta", {}), "template": t["id"]})
+                for c in t.get("cases", [])[:500]])
     db.commit()
     return agent_out(db, a)
 
