@@ -173,3 +173,11 @@ class Alert(Base):
     seen: Mapped[bool] = mapped_column(Boolean, default=False)
     delivery: Mapped[str | None] = mapped_column(String(300), nullable=True)  # webhook outcome, if one is set
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+
+
+class AgentTracing(Base):
+    """Per-agent opt-in for sending live chats as OpenTelemetry traces (see telemetry.py). Off unless turned on."""
+    __tablename__ = "agent_tracing"
+    agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)

@@ -15,25 +15,38 @@ from typing import Any, Callable, Protocol, TypedDict
 
 from langgraph.graph import END, StateGraph
 
-from . import faults, http_tools, knowledge
+from . import faults, http_tools, knowledge, telemetry
 from .spec import AgentSpec, providers
 
-try:  # optional: traces go to EvalForge when its SDK is installed and EVALFORGE_URL is set
-    from evalforge import span as _span  # type: ignore
+try:  # optional: eval runs nest their spans in EvalForge experiments when its SDK is installed and EVALFORGE_URL is set
+    from evalforge import current_span as _current_eval_span, span as _span  # type: ignore
 except ImportError:  # pragma: no cover
-    _span = None
+    _span = _current_eval_span = None
+
+
+class _Null:
+    output = None
+
+    def set_usage(self, *a, **k): ...
+
+    def set(self, *a, **k): ...
 
 
 @contextmanager
-def span(name, **kw):
-    if _span is None or not os.getenv("EVALFORGE_URL"):
-        class _Null:
-            output = None
-            def set_usage(self, *a, **k): ...
-        yield _Null()
+def span(name, kind: str = "span", model: str | None = None, input=None):
+    """Where a runtime step is recorded:
+    - a live chat of an agent with tracing on: an OpenTelemetry span in that chat's trace (telemetry.py);
+    - an eval run with EvalForge configured: a span nested under the run's `eval:` case span (EvalForge SDK);
+    - anything else: nowhere. Chats of agents that didn't opt in never leave the server."""
+    if telemetry.active():
+        with telemetry.child_span(name, kind=kind, model=model, input=input) as s:
+            yield s
         return
-    with _span(name, **kw) as s:
-        yield s
+    if _span is not None and os.getenv("EVALFORGE_URL") and _current_eval_span() is not None:
+        with _span(name, kind=kind, model=model, input=input) as s:
+            yield s
+        return
+    yield _Null()
 
 
 # ------------------------------------------------------------------ LLM client
@@ -260,7 +273,7 @@ class AgentRuntime:
             if h.get("role") in ("user", "assistant") and isinstance(h.get("content"), str):
                 msgs.append({"role": h["role"], "content": h["content"]})
         msgs.append({"role": "user", "content": message})
-        with span("agent.chat", input=message) as s:
+        with span("agent.run", input=message) as s:
             final = self.graph.invoke({"messages": msgs, "steps": 0, "citations": [], "tool_log": []},
                                       {"recursion_limit": 4 * self.spec.max_steps + 10})
             answer = final["messages"][-1].get("content") or ""
@@ -270,6 +283,8 @@ class AgentRuntime:
                     seen.add((c["document"], c["idx"]))
                     cites.append(c)
             s.output = answer
+            s.set("agentforge.steps", final["steps"])
+            s.set("agentforge.citations", [f"{c['document']} #{c['idx']}" for c in cites])
         return {"answer": answer, "citations": cites, "tool_calls": final["tool_log"], "steps": final["steps"]}
 
 

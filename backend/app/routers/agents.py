@@ -1,3 +1,4 @@
+import os
 from datetime import datetime
 from typing import Any
 
@@ -6,7 +7,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import auth, demo, export, http_tools, knowledge, models, runtime
+from .. import auth, demo, export, http_tools, knowledge, models, runtime, telemetry
 from ..db import get_db
 from ..spec import AgentSpec, HttpTool, available_providers, check_provider
 
@@ -153,7 +154,7 @@ def delete_agent(agent_id: int, user: models.User = Depends(auth.current_user), 
     a = owned_agent(db, agent_id, user)
     run_ids = select(models.EvalRun.id).where(models.EvalRun.agent_id == a.id)
     db.execute(models.EvalJob.__table__.delete().where(models.EvalJob.run_id.in_(run_ids)))
-    for model in (models.AgentSchedule, models.Alert):
+    for model in (models.AgentSchedule, models.Alert, models.AgentTracing):
         db.execute(model.__table__.delete().where(model.agent_id == a.id))
     for model in (models.Chunk, models.TestCase, models.EvalRun):
         for row in db.scalars(select(model).where(model.agent_id == a.id)):
@@ -296,14 +297,56 @@ def chat(agent_id: int, body: ChatIn, user: models.User = Depends(auth.session_o
         if refused:
             raise HTTPException(429, refused)
     spec = AgentSpec.model_validate(v.spec)
+    tr = db.get(models.AgentTracing, a.id)
+    trace_id = None
     try:
-        rt = runtime.AgentRuntime(spec, agent_chunks(db, a.id) if spec.knowledge.enabled else [])
-        out = rt.run(body.message, body.history)
+        with telemetry.chat_trace(bool(tr and tr.enabled), a.id, a.name, v.number, spec.kind,
+                                  f"{spec.model.provider}/{spec.model.model}", body.message) as t:
+            rt = runtime.AgentRuntime(spec, agent_chunks(db, a.id) if spec.knowledge.enabled else [])
+            out = rt.run(body.message, body.history)
+            if t is not None:
+                t.output = out["answer"]
+                t.set("agentforge.citations", [f"{c['document']} #{c['idx']}" for c in out["citations"]])
+                t.set("agentforge.tool_calls", len(out["tool_calls"]))
+                trace_id = t.trace_id
     except RuntimeError as e:  # provider not configured
         raise HTTPException(503, str(e)) from e
     except Exception as e:  # provider/network failures: report, don't leak a stack trace
         raise HTTPException(502, f"model call failed: {type(e).__name__}") from e
-    return {**out, "version": v.number}
+    return {**out, "version": v.number, "trace_id": trace_id}
+
+
+# ------------------------------------------------------------------ live monitoring (OpenTelemetry)
+def _tracing_out(tr: models.AgentTracing | None) -> dict:
+    from urllib.parse import urlsplit
+
+    ep = telemetry.endpoint()
+    ui = os.getenv("EVALFORGE_UI_URL", "").rstrip("/")
+    return {"enabled": bool(tr and tr.enabled), "available": telemetry.available(),
+            "endpoint_host": urlsplit(ep).netloc if ep else None, "evalforge_ui": ui or None}
+
+
+class TracingIn(BaseModel):
+    enabled: bool
+
+
+@router.get("/agents/{agent_id}/tracing")
+def get_tracing(agent_id: int, user: models.User = Depends(auth.current_user), db: Session = Depends(get_db)):
+    owned_agent(db, agent_id, user)
+    return _tracing_out(db.get(models.AgentTracing, agent_id))
+
+
+@router.put("/agents/{agent_id}/tracing")
+def put_tracing(agent_id: int, body: TracingIn, user: models.User = Depends(auth.current_user),
+                db: Session = Depends(get_db)):
+    owned_agent(db, agent_id, user)
+    if body.enabled and not telemetry.available():
+        raise HTTPException(422, "no trace endpoint is configured on the server (set EVALFORGE_URL or AGENTFORGE_OTLP_ENDPOINT)")
+    tr = db.get(models.AgentTracing, agent_id) or models.AgentTracing(agent_id=agent_id)
+    tr.enabled, tr.updated_at = body.enabled, models.now()
+    db.add(tr)
+    db.commit()
+    return _tracing_out(tr)
 
 
 # ------------------------------------------------------------------ export as code

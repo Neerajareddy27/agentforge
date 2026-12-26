@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { api, ci, pct, type Agent, type TestCase } from "@/lib/api";
+import { api, ci, pct, type Agent, type TestCase, type Tracing } from "@/lib/api";
 import Chat from "@/components/chat";
 import { Pill } from "@/components/ui";
 
@@ -7,11 +7,12 @@ export const dynamic = "force-dynamic";
 
 export default async function AgentChat({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [a, cases] = await Promise.all([api<Agent>(`/api/agents/${id}`), api<TestCase[]>(`/api/agents/${id}/cases`)]);
+  const [a, cases, tracing] = await Promise.all([api<Agent>(`/api/agents/${id}`), api<TestCase[]>(`/api/agents/${id}/cases`),
+    api<Tracing>(`/api/agents/${id}/tracing`)]);
   const s = a.latest_version.spec;
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 300px", gap: 18 }} className="chatlayout">
-      <Chat agentId={a.id} examples={cases.filter((c) => c.approved).slice(0, 3).map((c) => c.input)} />
+      <Chat agentId={a.id} examples={cases.filter((c) => c.approved).slice(0, 3).map((c) => c.input)} traceBase={tracing.enabled ? tracing.evalforge_ui : null} />
       <aside style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div className="card">
           <small className="mut">Latest test</small>

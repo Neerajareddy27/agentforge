@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import demo, jobs, models  # noqa: F401
+from . import demo, jobs, models, telemetry  # noqa: F401
 from .db import Base, engine
 from .routers import agents, auth, tests
 
@@ -22,6 +22,7 @@ async def lifespan(app: FastAPI):
     yield
     if worker:
         jobs.stop()
+    telemetry.shutdown()  # send traces still waiting in the batch
 
 
 app = FastAPI(title="AgentForge", version="0.1.0", lifespan=lifespan)

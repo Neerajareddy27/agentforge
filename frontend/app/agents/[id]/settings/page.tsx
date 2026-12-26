@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { CircleCheck, CircleX, Code2, Download, History } from "lucide-react";
-import { api, send, type Agent, type Providers, type Version } from "@/lib/api";
+import { Activity, CircleCheck, CircleX, Code2, Download, History } from "lucide-react";
+import { api, send, type Agent, type Providers, type Tracing, type Version } from "@/lib/api";
 import { specFromForm } from "@/lib/specform";
 import SpecFields from "@/components/specfields";
 
@@ -15,10 +15,19 @@ async function saveVersion(fd: FormData) {
   redirect(`/agents/${id}/settings?${r.ok ? `ok=${encodeURIComponent(`Saved as version ${r.data!.latest_version.number}.`)}` : `err=${encodeURIComponent(r.error)}`}`);
 }
 
+async function setTracing(fd: FormData) {
+  "use server";
+  const id = String(fd.get("agent_id"));
+  const on = fd.get("enabled") === "true";
+  const r = await send<Tracing>("PUT", `/api/agents/${id}/tracing`, { enabled: on });
+  redirect(`/agents/${id}/settings?${r.ok ? `ok=${encodeURIComponent(on ? "Live monitoring is on: new chats are sent as traces." : "Live monitoring is off.")}` : `err=${encodeURIComponent(r.error)}`}`);
+}
+
 export default async function Settings({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string }> }) {
   const { id } = await params;
   const { ok, err } = await searchParams;
-  const [a, providers, versions] = await Promise.all([api<Agent>(`/api/agents/${id}`), api<Providers>("/api/providers"), api<Version[]>(`/api/agents/${id}/versions`)]);
+  const [a, providers, versions, tracing] = await Promise.all([api<Agent>(`/api/agents/${id}`), api<Providers>("/api/providers"),
+    api<Version[]>(`/api/agents/${id}/versions`), api<Tracing>(`/api/agents/${id}/tracing`)]);
   const apiBase = process.env.AGENTFORGE_PUBLIC_API_URL ?? "http://localhost:8200";
   return (
     <>
@@ -38,6 +47,30 @@ export default async function Settings({ params, searchParams }: { params: Promi
   -H "Authorization: Bearer af_..." \\
   -H "content-type: application/json" \\
   -d '{"message": "your question"}'`}</pre>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 18 }}>
+        <div className="split" style={{ flexWrap: "wrap", gap: 12 }}>
+          <div style={{ maxWidth: 720 }}>
+            <strong style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Activity size={16} />Live monitoring
+              {tracing.enabled && <span className="pill good" style={{ marginLeft: 6 }}>on</span>}</strong>
+            <p className="mut" style={{ fontSize: 13, margin: "4px 0 0" }}>
+              Send this agent&apos;s real chats (question, answer, tool calls, sources, agent version) as OpenTelemetry traces, so
+              monitors can score live traffic and bad answers can come back here as test cases. Test runs are never sent.
+              {" "}{!tracing.available
+                ? <>The server has no trace endpoint yet: set <code>EVALFORGE_URL</code> (or <code>AGENTFORGE_OTLP_ENDPOINT</code>) to use this.</>
+                : tracing.enabled
+                  ? <>Chats go to <code>{tracing.endpoint_host}</code>.{tracing.evalforge_ui && <> <a href={`${tracing.evalforge_ui}/traces?agent=${a.id}`} target="_blank" rel="noreferrer">See them in EvalForge ↗</a></>}</>
+                  : <>Chats can contain personal data, so this is off until you turn it on. Traces go to <code>{tracing.endpoint_host}</code>.</>}
+            </p>
+          </div>
+          {tracing.available && (
+            <form data-write action={setTracing}>
+              <input type="hidden" name="agent_id" value={a.id} />
+              <input type="hidden" name="enabled" value={String(!tracing.enabled)} />
+              <button type="submit" className={tracing.enabled ? "ghost" : undefined}><Activity size={15} />{tracing.enabled ? "Turn off" : "Turn on live monitoring"}</button>
+            </form>)}
         </div>
       </div>
 

@@ -12,7 +12,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from .spec import AgentSpec, providers
 
 HERE = Path(__file__).parent
-RUNTIME_MODULES = ["spec.py", "knowledge.py", "http_tools.py", "faults.py", "runtime.py"]  # faults: inert unless a robustness test turns one on
+RUNTIME_MODULES = ["spec.py", "knowledge.py", "http_tools.py", "faults.py", "telemetry.py", "runtime.py"]  # faults: inert unless a robustness test turns one on
 REQUIREMENTS = """langgraph>=0.2
 openai>=1.60
 httpx>=0.27
