@@ -156,11 +156,15 @@ def delete_agent(agent_id: int, user: models.User = Depends(auth.current_user), 
     db.execute(models.EvalJob.__table__.delete().where(models.EvalJob.run_id.in_(run_ids)))
     for model in (models.AgentSchedule, models.Alert, models.AgentTracing):
         db.execute(model.__table__.delete().where(model.agent_id == a.id))
+    # Children first, flushed in order: Postgres enforces the foreign keys (SQLite doesn't, which hid this), and
+    # without relationships to Agent the session can't work out a safe order for these deletes on its own.
     for model in (models.Chunk, models.TestCase, models.EvalRun):
         for row in db.scalars(select(model).where(model.agent_id == a.id)):
             db.delete(row)
+    db.flush()
     for d in db.scalars(select(models.Document).where(models.Document.agent_id == a.id)):
         db.delete(d)
+    db.flush()
     db.delete(a)
     db.commit()
 
