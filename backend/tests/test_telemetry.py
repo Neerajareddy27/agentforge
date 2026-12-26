@@ -118,3 +118,24 @@ def test_test_runs_are_never_sent_as_live_traffic(client, spans, monkeypatch):
     r = client.post(f"/api/agents/{aid}/evals", headers=h, json={"scorer": "contains"}).json()
     assert client.get(f"/api/agents/{aid}/evals/{r['id']}", headers=h).json()["status"] == "done"
     assert spans.get_finished_spans() == ()
+
+
+def test_inside_an_eval_run_spans_go_to_the_evalforge_sdk_and_accept_attributes(monkeypatch):
+    """Regression: with EVALFORGE_URL set, eval runs record through the EvalForge SDK, whose spans had no set():
+    every test run failed with AttributeError (found by an end-to-end run against a real EvalForge server)."""
+    import evalforge
+    from evalforge.client import get_client
+
+    from conftest import SPEC as spec_dict
+    from app.spec import AgentSpec
+
+    monkeypatch.setenv("EVALFORGE_URL", "http://evalforge.test:8310")
+    sent = []
+    monkeypatch.setattr(get_client(), "emit", lambda span: sent.append(span))
+    rt = runtime.AgentRuntime(AgentSpec.model_validate(spec_dict), [], llm=runtime.ScriptedLLM([{"role": "assistant", "content": "30 days"}]))
+    with evalforge.span("eval:case-1"):
+        assert rt.run("refund window?")["answer"] == "30 days"
+    run = next(s for s in sent if s["name"] == "agent.run")
+    assert run["meta"]["agentforge.steps"] == 1 and run["output"] == "30 days"
+    assert {s["trace_id"] for s in sent} == {sent[-1]["trace_id"]}  # nested in the eval case's trace
+    assert not telemetry.active()

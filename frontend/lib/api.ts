@@ -83,3 +83,6 @@ export const FAULT_LABELS: Record<string, string> = {
 
 export const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
 export const ci = (c?: [number, number] | null) => (c ? `${(c[0] * 100).toFixed(0)}–${(c[1] * 100).toFixed(0)}%` : "");
+
+export type EvalForgePending = { connected: boolean; error?: string; pending: number;
+  preview: { question: string; correct_answer: string; reviewer: string; version: number | null }[] };

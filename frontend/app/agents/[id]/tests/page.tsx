@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Bell, CalendarClock, CircleCheck, CircleX, FlaskConical, Play, Plus, Send, ShieldCheck, Sparkles, Upload } from "lucide-react";
-import { api, ci, pct, send, FAULT_LABELS, type Agent, type Alert, type EvalRun, type Robustness, type Schedule, type TestCase } from "@/lib/api";
+import { Activity, Bell, CalendarClock, CircleCheck, CircleX, FlaskConical, Play, Plus, Send, ShieldCheck, Sparkles, Upload } from "lucide-react";
+import { api, ci, pct, send, FAULT_LABELS, type Agent, type Alert, type EvalForgePending, type EvalRun, type Robustness, type Schedule, type TestCase } from "@/lib/api";
 import { Empty, Pill } from "@/components/ui";
 import AutoRefresh from "@/components/autorefresh";
 
@@ -81,6 +81,15 @@ async function testAlert(fd: FormData) {
   if (r.ok && r.data?.delivery !== "sent") back(id, `err=${encodeURIComponent(`Test alert not delivered: ${r.data?.delivery}`)}`);
   back(id, msg(r, "Test alert sent to your webhook."));
 }
+async function importEvalForge(fd: FormData) {
+  "use server";
+  const id = String(fd.get("agent_id"));
+  const r = await send<{ imported: number; skipped_duplicates: number; without_correct_answer: number; remaining: number }>(
+    "POST", `/api/agents/${id}/cases/from-evalforge`);
+  const d = r.data;
+  back(id, msg(r, d ? `Imported ${d.imported} reviewed failures as drafts${d.skipped_duplicates ? ` (${d.skipped_duplicates} already covered by a case)` : ""}.`
+    + `${d.without_correct_answer ? ` ${d.without_correct_answer} have no correct answer yet: add one before approving.` : ""} Review them below.` : ""));
+}
 async function alertsSeen(fd: FormData) {
   "use server";
   const id = String(fd.get("agent_id"));
@@ -104,6 +113,7 @@ export default async function Tests({ params, searchParams }: { params: Promise<
   const [a, cases, runs, rob, sch, alerts] = await Promise.all([api<Agent>(`/api/agents/${id}`), api<TestCase[]>(`/api/agents/${id}/cases`),
     api<EvalRun[]>(`/api/agents/${id}/evals`), api<Robustness>(`/api/agents/${id}/robustness`),
     api<Schedule>(`/api/agents/${id}/schedule`), api<Alert[]>(`/api/agents/${id}/alerts`)]);
+  const ef = await api<EvalForgePending>(`/api/agents/${id}/cases/from-evalforge`);
   const unseen = alerts.filter((x) => !x.seen).length;
   const drafts = cases.filter((c) => !c.approved);
   const approved = cases.length - drafts.length;
@@ -236,6 +246,27 @@ export default async function Tests({ params, searchParams }: { params: Promise<
       </>)}
 
       <h2>Test cases</h2>
+      {ef.connected && (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <div className="split" style={{ flexWrap: "wrap", gap: 10 }}>
+            <div style={{ maxWidth: 760 }}>
+              <strong style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Activity size={15} />From real chats, reviewed in EvalForge
+                {ef.pending > 0 && <Pill tone="warning" icon={false}>{ef.pending} new</Pill>}</strong>
+              <p className="mut" style={{ fontSize: 13, margin: "4px 0 0" }}>
+                {ef.error ? ef.error
+                  : ef.pending ? <>Answers this agent gave to real users that a reviewer marked wrong, with the answer it should have given.
+                    They come in as drafts: check them, then approve.</>
+                  : <>No new reviewed failures. With Live monitoring on (Settings), real chats go to EvalForge; answers a reviewer marks wrong show up here.</>}
+              </p>
+              {ef.preview.length > 0 && <ul style={{ margin: "8px 0 0", paddingLeft: 18, fontSize: 13 }}>
+                {ef.preview.map((p, i) => <li key={i}>{p.question} <span className="mut">→ {p.correct_answer || <i>no correct answer given</i>}{p.version != null ? ` · seen on v${p.version}` : ""}</span></li>)}
+              </ul>}
+            </div>
+            {ef.pending > 0 && (
+              <form data-write action={importEvalForge}><input type="hidden" name="agent_id" value={id} />
+                <button type="submit"><Activity size={15} />Import {ef.pending} as drafts</button></form>)}
+          </div>
+        </div>)}
       <div className="grid2" data-write style={{ marginBottom: 14 }}>
         <div className="card">
           <strong style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Sparkles size={15} />Draft cases from your documents</strong>
@@ -266,7 +297,10 @@ export default async function Tests({ params, searchParams }: { params: Promise<
           <thead><tr><th>Question</th><th>Expected answer</th><th>Source</th><th>Status</th><th></th></tr></thead>
           <tbody>{cases.map((c) => (
             <tr key={c.id}><td>{c.input}</td><td className="mut">{c.expected || <i>none</i>}</td>
-              <td><Pill icon={false}>{c.source}</Pill>{c.meta?.source_document ? <div className="mut" style={{ fontSize: 12 }}>{String(c.meta.source_document)}</div> : null}</td>
+              <td><Pill icon={false}>{c.source === "evalforge" ? "real chat" : c.source}</Pill>{c.meta?.source_document ? <div className="mut" style={{ fontSize: 12 }}>{String(c.meta.source_document)}</div> : null}
+                {c.source === "evalforge" && <div className="mut" style={{ fontSize: 12, maxWidth: 260 }}>
+                  v{String(c.meta?.agent_version ?? "?")} answered: “{String(c.meta?.wrong_answer ?? "").slice(0, 120)}”
+                  {c.meta?.review_note ? <> · {String(c.meta.reviewer || "reviewer")}: {String(c.meta.review_note).slice(0, 120)}</> : null}</div>}</td>
               <td>{c.approved ? <Pill tone="good">approved</Pill> : <Pill tone="warning">draft</Pill>}</td>
               <td style={{ whiteSpace: "nowrap" }}>
                 <form data-write action={setApproved} style={{ display: "inline" }}><input type="hidden" name="agent_id" value={id} /><input type="hidden" name="case_id" value={c.id} />

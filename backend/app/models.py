@@ -181,3 +181,14 @@ class AgentTracing(Base):
     agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+
+
+class EvalForgeImport(Base):
+    """Which EvalForge reviewed failures an agent has already handled, so they're offered once: imported as a draft
+    case (case_id), or skipped as a near-duplicate of an existing case. Deleting the case doesn't bring it back."""
+    __tablename__ = "evalforge_imports"
+    agent_id: Mapped[int] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True)
+    item_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    case_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    outcome: Mapped[str] = mapped_column(String(20))  # imported | duplicate
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)

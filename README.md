@@ -116,6 +116,12 @@ tier's daily limit and are excluded as errored).
   default (chats can hold personal data); test runs are never sent as live traffic. Export is batched in the background,
   so a slow collector never slows a chat. Checked against a real EvalForge server: the chat arrived as one trace with the
   same trace id the chat response returned.
+- **Bad answers from real chats come back as test cases.** In EvalForge, monitors flag suspicious live answers and a
+  person reviews them; an answer marked wrong, with the correct answer, appears on the agent's Tests page and imports
+  as a **draft** case (question, correct answer, what the agent said, which version said it). AgentForge pulls them
+  from `EVALFORGE_URL`, so EvalForge holds no AgentForge credentials. Each reviewed answer is offered once, and
+  near-duplicates of existing cases are skipped. Checked end to end: three answers marked wrong in EvalForge became
+  draft cases; v2 failed them, a fixed v3 passed.
 - **Test runs survive restarts.** Queueing a run saves it and a queue entry in one transaction. A worker claims the
   entry with a lease (an atomic update, so with several workers exactly one gets it) and renews the lease while it runs.
   If the server is killed mid-run, the lease runs out and the run is picked up again and run from the start; after
@@ -172,6 +178,7 @@ Local development: `pip install -e "backend[dev]"` plus the EvalForge SDK (`pip 
 | `POST/GET /api/agents/{id}/evals[/{run}]` | Test runs (background); `"fault": "<key>"` makes one a robustness run |
 | `GET/POST /api/agents/{id}/robustness` | Faults that apply to the latest version, with results · run them all |
 | `GET/PUT /api/agents/{id}/tracing` | Live monitoring on/off for one agent (needs a trace endpoint on the server) |
+| `GET/POST /api/agents/{id}/cases/from-evalforge` | Reviewed failures waiting in EvalForge · import them as draft cases |
 | `GET/PUT /api/agents/{id}/schedule` · `POST …/schedule/test-alert` | Scheduled re-tests and alert rules · send a test alert to the webhook |
 | `GET /api/agents/{id}/alerts` · `POST …/alerts/seen` | Alerts from scheduled re-tests · mark them read |
 | `GET /api/agents/{id}/export?version=` | Download the project as a zip |
@@ -200,13 +207,14 @@ keeps unrelated questions out of meaning search and leaves that last case to BM2
 small and written for this purpose, so treat the numbers as a sanity check rather than a general result. The model's recommended query prefix made results slightly worse here and is not used.
 
 ## Tests
-`cd backend && pytest`: 68 tests with a scripted fake model and a fake embedding model (no API calls, no download):
+`cd backend && pytest`: 73 tests with a scripted fake model and a fake embedding model (no API calls, no download):
 auth and isolation between users, the SSRF guard against internal addresses and redirects, hybrid retrieval (vectors
 stored, backfilled, recomputed after a model change, deleted with the document), the runtime loop, drafting and de-duplication, evals with
 trials and rate-limit errors, the job queue (a run whose worker died is picked up again, only one of several workers
 claims a run, endless interruptions give up), scheduled re-tests (fire once when due, skip a busy agent, alert on drops,
 floors, failures and skipped runs, but not on manual runs or small drops; webhook guard), live-chat traces (opt-in, span
-attributes, error status, never test runs), baseline selection, every robustness fault and its scoring, and an export run in a separate Python process. CI runs them on SQLite
+attributes, error status, never test runs, eval runs nested in EvalForge), importing reviewed failures (once, drafts,
+duplicates skipped, EvalForge down), baseline selection, every robustness fault and its scoring, and an export run in a separate Python process. CI runs them on SQLite
 and Postgres and builds the dashboard. `docker compose up` was verified end to end on Postgres.
 
 ## Limits

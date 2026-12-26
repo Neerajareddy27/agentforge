@@ -7,10 +7,10 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from .. import auth, evals, faults, jobs, models, runtime, schedules
+from .. import auth, evalforge_link, evals, faults, jobs, models, runtime, schedules
 from ..db import get_db
 from ..spec import AgentSpec
 from .agents import agent_chunks, owned_agent
@@ -120,6 +120,36 @@ def generate_cases(agent_id: int, body: GenerateIn, user: models.User = Depends(
                                 approved=False, meta=d["meta"]) for d in kept])
     db.commit()
     return {"drafted": len(kept), "skipped_duplicates": len(drafts) - len(kept)}
+
+
+@router.get("/cases/from-evalforge")
+def evalforge_pending(agent_id: int, user: models.User = Depends(auth.current_user), db: Session = Depends(get_db)):
+    """Answers reviewers marked wrong in EvalForge that haven't been imported yet (a preview)."""
+    owned_agent(db, agent_id, user)
+    if not evalforge_link.base_url():
+        return {"connected": False, "pending": 0, "preview": []}
+    try:
+        items = evalforge_link.pending(db, agent_id)
+    except evalforge_link.LinkError as e:
+        return {"connected": True, "error": str(e), "pending": 0, "preview": []}
+    return {"connected": True, "pending": len(items), "preview": [
+        {"question": evalforge_link._text(f.get("input"))[:300], "correct_answer": evalforge_link._text(f.get("correct_answer"))[:300],
+         "reviewer": f.get("reviewer") or "", "version": (f.get("attributes") or {}).get("agentforge.agent.version")}
+        for f in items[:5]]}
+
+
+@router.post("/cases/from-evalforge", status_code=201)
+def evalforge_import(agent_id: int, user: models.User = Depends(auth.current_user), db: Session = Depends(get_db)):
+    """Import reviewed failures as draft test cases (they still need approving)."""
+    a = owned_agent(db, agent_id, user)
+    n = db.scalar(select(func.count()).where(models.TestCase.agent_id == a.id)) or 0
+    room = MAX_CASES - n
+    if room <= 0:
+        raise HTTPException(422, f"this agent already has the maximum of {MAX_CASES} test cases")
+    try:
+        return evalforge_link.import_failures(db, a, room)
+    except evalforge_link.LinkError as e:
+        raise HTTPException(502 if evalforge_link.base_url() else 422, str(e)) from None
 
 
 @router.patch("/cases/{case_id}", response_model=CaseOut)

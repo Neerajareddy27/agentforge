@@ -44,6 +44,8 @@ def span(name, kind: str = "span", model: str | None = None, input=None):
         return
     if _span is not None and os.getenv("EVALFORGE_URL") and _current_eval_span() is not None:
         with _span(name, kind=kind, model=model, input=input) as s:
+            if not hasattr(s, "set"):  # SDK spans keep extra attributes in meta; give them the same set() as OTel spans
+                s.set = lambda key, value: value is None or s.meta.__setitem__(key, value)
             yield s
         return
     yield _Null()
