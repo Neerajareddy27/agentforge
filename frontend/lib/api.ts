@@ -1,5 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 
 // Every API call runs on this server (server components, server actions, route handlers), never in the browser.
 // The session token lives in an httpOnly cookie, so page scripts can't read it.
@@ -25,6 +26,7 @@ export async function api<T>(path: string): Promise<T> {
   const t = await token();
   const r = await fetch(`${API}${path}`, { cache: "no-store", headers: t ? { Authorization: `Bearer ${t}` } : {} });
   const data = await r.json().catch(() => null);
+  if (r.status === 401 && t) redirect("/api/session/expired");
   if (!r.ok) throw new ApiError(r.status, detail(data, r.status));
   return data as T;
 }
